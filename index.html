@@ -2203,28 +2203,32 @@
     }
 
     /* ============================================================================
-     * SECTION 2: AI (Negamax + 알파베타 + 반복 심화 + Zobrist TT + 4인 탐색 + Blob Worker)
+     * SECTION 2: AI (PVS Negamax + 알파베타 + 반복 심화 + Zobrist TT + 다중 최단경로 DAG + 방어벽 탐색)
      * ============================================================================ */
     function createAICore(Engine) {
       // 튜닝 가능한 평가 함수 가중치 상수
       const EVAL_WEIGHTS = Object.freeze({
         WIN_SCORE: 100000,
         ZERO_WALL_WIN_BASE: 60000,
-        PATH_DIFF_W1: 100,      // (상대 최단거리 - 내 최단거리) * w1
-        WALL_DIFF_W2: 32,       // (내 남은 벽 - 상대 남은 벽) * w2
-        TURN_BONUS: 44,         // 현재 차례 보정
-        PROGRESS_BONUS: 2,      // 목표 행 방향 직선 전진 미세 보정
-        REPETITION_PENALTY: 220 // 왕복 반복 수 억제 페널티
+        PATH_DIFF_W1: 110,      // (상대 최단거리 - 내 최단거리) * w1
+        WALL_DIFF_W2: 56,       // 남은 벽 기본 가중치 w2 (무분별한 벽 소모 억제)
+        TURN_BONUS: 48,         // 현재 차례 보정
+        JUMP_TEMPO_BONUS: 90,   // 인접 시 즉시 점프 이득 보너스 (상대 코앞 진입 악수 차단)
+        BLOCKED_STEP_PENALTY: 75,
+        FLEXIBILITY_W: 10,      // 전진 선택지(열린 방향 수) 보너스
+        REPETITION_PENALTY: 350 // 동일 국면(Zobrist 해시) 반복 억제 페널티
       });
 
-      // 난이도별 기본 시간 제한 (ms)
+      // 비선형 남은 벽 가치 테이블 (초중반 합리적 벽 활용 + 종반 마지막 1~2개 방어벽 보존 밸런스)
+      const WALL_CURVE = new Int16Array([0, 72, 134, 190, 242, 290, 336, 380, 422, 463, 502]);
+
       const DIFFICULTY_LIMITS = Object.freeze({
         easy: 60,
-        medium: 800,
+        medium: 850,
         hard: 2500
       });
 
-      // 결정론적 시드 PRNG (Zobrist 테이블 초기화용 xorshift32)
+      // 결정론적 시드 PRNG (Zobrist 초기화용 xorshift32)
       let rngSeed = 0x9e3779b9;
       function nextRand32() {
         rngSeed ^= rngSeed << 13;
@@ -2233,7 +2237,6 @@
         return rngSeed | 0;
       }
 
-      // Zobrist 해시 테이블 (Hi / Lo 32비트 쌍)
       const Z_PAWN_HI = [new Int32Array(81), new Int32Array(81)];
       const Z_PAWN_LO = [new Int32Array(81), new Int32Array(81)];
       const Z_WALL_H_HI = new Int32Array(64);
@@ -2277,11 +2280,24 @@
       const ttScore = new Int32Array(TT_SIZE);
       const ttMove = new Int16Array(TT_SIZE);
 
+      // Killer 휴리스틱 (깊이별 베타 컷오프 유발 수 2개 저장)
+      const MAX_PLY = 32;
+      const killer1 = new Int16Array(MAX_PLY);
+      const killer2 = new Int16Array(MAX_PLY);
+
+      // 실제 기보 및 현재 탐색 경로의 정확한 Zobrist 해시 기록 (가짜 반복 오판 제거)
+      let gameHashHi = new Int32Array(0);
+      let gameHashLo = new Int32Array(0);
+      let gameHashCount = 0;
+      const pathHashHi = new Int32Array(MAX_PLY + 4);
+      const pathHashLo = new Int32Array(MAX_PLY + 4);
+
       function clearTT() {
         ttFlag.fill(0);
+        killer1.fill(-1);
+        killer2.fill(-1);
       }
 
-      // 수 인코딩: 말 이동 0..80 (y*9+x), 가로벽 100..163, 세로벽 200..263
       function encodeMove(mv) {
         if (mv.type === 'move') return mv.y * 9 + mv.x;
         return (mv.orientation === 'H' ? 100 : 200) + mv.wy * 8 + mv.wx;
@@ -2299,7 +2315,7 @@
         return { type: 'wall', wx: idx % 8, wy: Math.floor(idx / 8), orientation: 'V' };
       }
 
-      // 2인 탐색용 내부 가변 보드 (고속 make/unmake)
+      // 2인 탐색용 내부 가변 보드
       const sPx = new Int8Array(2);
       const sPy = new Int8Array(2);
       const sGoal = new Int8Array(2);
@@ -2309,14 +2325,42 @@
       let sTurn = 0;
       let sHashHi = 0;
       let sHashLo = 0;
+      let rootTurnCount = 0;
       let searchDeadline = 0;
       let searchAborted = false;
       let nodesVisited = 0;
 
-      // 최단경로 셀 추적을 위한 보조 버퍼
-      const pathBufQ = new Int8Array(81);
-      const pathBufDist = new Int16Array(81);
-      const pathBufPrev = new Int8Array(81);
+      // 역방향 다중 시작점 BFS 버퍼 (목표 행 전체 -> 모든 81칸 최단거리 동시 계산)
+      const revQueue = new Int8Array(81);
+      const dagQueue = new Int8Array(81);
+      const dagVisited = new Uint8Array(81);
+      const evalDistMe = new Int16Array(81);
+      const evalDistOpp = new Int16Array(81);
+      const evalPawnCodes = new Int16Array(8);
+
+      // ply별 재사용 버퍼 (재귀 중 덮어쓰기 없도록 정적 할당)
+      const plyMyDistArr = [];
+      const plyOppDistArr = [];
+      for (let i = 0; i < MAX_PLY + 2; i++) {
+        plyMyDistArr.push(new Int16Array(81));
+        plyOppDistArr.push(new Int16Array(81));
+      }
+
+      function computeBoardHash(p0x, p0y, p0w, p1x, p1y, p1w, hW, vW, turn) {
+        let hi = Z_PAWN_HI[0][p0y * 9 + p0x] ^ Z_WCNT_HI[0][p0w] ^
+                 Z_PAWN_HI[1][p1y * 9 + p1x] ^ Z_WCNT_HI[1][p1w];
+        let lo = Z_PAWN_LO[0][p0y * 9 + p0x] ^ Z_WCNT_LO[0][p0w] ^
+                 Z_PAWN_LO[1][p1y * 9 + p1x] ^ Z_WCNT_LO[1][p1w];
+        for (let i = 0; i < 64; i++) {
+          if (hW[i]) { hi ^= Z_WALL_H_HI[i]; lo ^= Z_WALL_H_LO[i]; }
+          if (vW[i]) { hi ^= Z_WALL_V_HI[i]; lo ^= Z_WALL_V_LO[i]; }
+        }
+        if (turn === 1) {
+          hi ^= Z_SIDE_HI;
+          lo ^= Z_SIDE_LO;
+        }
+        return { hi: hi, lo: lo };
+      }
 
       function loadSearchBoard(state) {
         for (let p = 0; p < 2; p++) {
@@ -2330,86 +2374,139 @@
           sVWalls[i] = state.vWalls[i];
         }
         sTurn = state.currentPlayer;
+        rootTurnCount = state.turnCount;
 
-        let hi = 0;
-        let lo = 0;
-        for (let p = 0; p < 2; p++) {
-          const sq = sPy[p] * 9 + sPx[p];
-          hi ^= Z_PAWN_HI[p][sq] ^ Z_WCNT_HI[p][sWalls[p]];
-          lo ^= Z_PAWN_LO[p][sq] ^ Z_WCNT_LO[p][sWalls[p]];
+        const h = computeBoardHash(sPx[0], sPy[0], sWalls[0], sPx[1], sPy[1], sWalls[1], sHWalls, sVWalls, sTurn);
+        sHashHi = h.hi;
+        sHashLo = h.lo;
+
+        // 기보를 역추적해 실제 과거 국면의 정확한 Zobrist 해시 목록 구성 (벽이 새로 놓이면 다른 해시이므로 정당한 우회 허용)
+        const hist = state.history;
+        const hLen = hist.length;
+        if (gameHashHi.length < hLen + 2) {
+          gameHashHi = new Int32Array(hLen + 16);
+          gameHashLo = new Int32Array(hLen + 16);
         }
-        for (let i = 0; i < 64; i++) {
-          if (sHWalls[i]) {
-            hi ^= Z_WALL_H_HI[i];
-            lo ^= Z_WALL_H_LO[i];
+        let cx0 = sPx[0], cy0 = sPy[0], cw0 = sWalls[0];
+        let cx1 = sPx[1], cy1 = sPy[1], cw1 = sWalls[1];
+        const tempH = sHWalls.slice();
+        const tempV = sVWalls.slice();
+        let cTurn = sTurn;
+        gameHashCount = 0;
+
+        for (let i = hLen - 1; i >= 0; i--) {
+          const mv = hist[i];
+          cTurn = mv.player;
+          if (mv.type === 'move') {
+            if (cTurn === 0) { cx0 = mv.fromX; cy0 = mv.fromY; }
+            else { cx1 = mv.fromX; cy1 = mv.fromY; }
+          } else {
+            if (cTurn === 0) cw0++;
+            else cw1++;
+            const wIdx = mv.wy * 8 + mv.wx;
+            if (mv.orientation === 'H') tempH[wIdx] = false;
+            else tempV[wIdx] = false;
           }
-          if (sVWalls[i]) {
-            hi ^= Z_WALL_V_HI[i];
-            lo ^= Z_WALL_V_LO[i];
-          }
+          const pastH = computeBoardHash(cx0, cy0, cw0, cx1, cy1, cw1, tempH, tempV, cTurn);
+          gameHashHi[gameHashCount] = pastH.hi;
+          gameHashLo[gameHashCount] = pastH.lo;
+          gameHashCount++;
         }
-        if (sTurn === 1) {
-          hi ^= Z_SIDE_HI;
-          lo ^= Z_SIDE_LO;
-        }
-        sHashHi = hi;
-        sHashLo = lo;
       }
 
-      // 내부 탐색 보드에서 최단경로 셀 인덱스 목록 추출
-      function extractShortestPathCells(pIdx, outCells) {
-        const sx = sPx[pIdx];
-        const sy = sPy[pIdx];
-        const goalY = sGoal[pIdx];
-        if (sy === goalY) {
-          outCells[0] = sy * 9 + sx;
-          return 1;
+      function isPositionRepeated(ply) {
+        for (let i = ply - 2; i >= 0; i -= 2) {
+          if (pathHashHi[i] === sHashHi && pathHashLo[i] === sHashLo) return true;
         }
-        pathBufDist.fill(-1);
+        for (let i = 0; i < gameHashCount; i++) {
+          if (gameHashHi[i] === sHashHi && gameHashLo[i] === sHashLo) return true;
+        }
+        return false;
+      }
+
+      // 목표 행 9칸 전체에서 출발하는 역방향 BFS -> 81칸 전체의 정확한 목표 거리 배열 산출
+      function computeReverseDist(goalY, outDist) {
+        outDist.fill(-1);
         let head = 0;
         let tail = 0;
-        const startSq = sy * 9 + sx;
-        pathBufDist[startSq] = 0;
-        pathBufPrev[startSq] = -1;
-        pathBufQ[tail++] = startSq;
-
-        let endSq = -1;
+        const baseSq = goalY * 9;
+        for (let x = 0; x < 9; x++) {
+          const sq = baseSq + x;
+          outDist[sq] = 0;
+          revQueue[tail++] = sq;
+        }
         while (head < tail) {
-          const sq = pathBufQ[head++];
+          const sq = revQueue[head++];
           const cx = sq % 9;
           const cy = (sq / 9) | 0;
-          const nd = pathBufDist[sq] + 1;
-
+          const nd = outDist[sq] + 1;
           for (let d = 0; d < 4; d++) {
             const dx = Engine.DIRS[d].dx;
             const dy = Engine.DIRS[d].dy;
             if (!Engine.canStepRaw(sHWalls, sVWalls, cx, cy, dx, dy)) continue;
-            const nx = cx + dx;
-            const ny = cy + dy;
-            const nsq = ny * 9 + nx;
-            if (pathBufDist[nsq] !== -1) continue;
-            pathBufDist[nsq] = nd;
-            pathBufPrev[nsq] = sq;
-            if (ny === goalY) {
-              endSq = nsq;
-              head = tail;
-              break;
+            const nsq = (cy + dy) * 9 + (cx + dx);
+            if (outDist[nsq] === -1) {
+              outDist[nsq] = nd;
+              revQueue[tail++] = nsq;
             }
-            pathBufQ[tail++] = nsq;
           }
         }
-
-        if (endSq === -1) return -1;
-        let len = 0;
-        let cur = endSq;
-        while (cur !== -1) {
-          outCells[len++] = cur;
-          cur = pathBufPrev[cur];
-        }
-        return len;
       }
 
-      // 내부 탐색 보드용 2인 말 이동 생성 (최대 5개)
+      // 모든 동률 최단경로(DAG)에 포함된 칸과 간선을 절단하는 모든 벽(0..127) 마킹 + 경로 폭(간선 수) 반환
+      function analyzeShortestDAG(startSq, distArr, cellMaskOut, cutWallMaskOut) {
+        if (cellMaskOut) cellMaskOut.fill(0);
+        if (cutWallMaskOut) cutWallMaskOut.fill(0);
+        const startDist = distArr[startSq];
+        if (startDist <= 0) return 0;
+
+        dagVisited.fill(0);
+        let head = 0;
+        let tail = 0;
+        dagVisited[startSq] = 1;
+        dagQueue[tail++] = startSq;
+        let edgeCount = 0;
+
+        while (head < tail) {
+          const sq = dagQueue[head++];
+          if (cellMaskOut) cellMaskOut[sq] = 1;
+          const dCur = distArr[sq];
+          if (dCur <= 0) continue;
+
+          const x1 = sq % 9;
+          const y1 = (sq / 9) | 0;
+
+          for (let d = 0; d < 4; d++) {
+            const dx = Engine.DIRS[d].dx;
+            const dy = Engine.DIRS[d].dy;
+            if (!Engine.canStepRaw(sHWalls, sVWalls, x1, y1, dx, dy)) continue;
+            const x2 = x1 + dx;
+            const y2 = y1 + dy;
+            const nsq = y2 * 9 + x2;
+            if (distArr[nsq] !== dCur - 1) continue;
+
+            edgeCount++;
+            if (cutWallMaskOut) {
+              if (x1 === x2) {
+                const wy = y1 < y2 ? y1 : y2;
+                if (x1 < 8) cutWallMaskOut[wy * 8 + x1] = 1;
+                if (x1 > 0) cutWallMaskOut[wy * 8 + (x1 - 1)] = 1;
+              } else {
+                const wx = x1 < x2 ? x1 : x2;
+                if (y1 < 8) cutWallMaskOut[64 + y1 * 8 + wx] = 1;
+                if (y1 > 0) cutWallMaskOut[64 + (y1 - 1) * 8 + wx] = 1;
+              }
+            }
+            if (!dagVisited[nsq]) {
+              dagVisited[nsq] = 1;
+              dagQueue[tail++] = nsq;
+            }
+          }
+        }
+        return edgeCount;
+      }
+
+      // 내부 탐색 보드용 2인 말 이동 생성 (중복 제거 포함)
       function genPawnCodes2P(me, outCodes) {
         const opp = 1 - me;
         const px = sPx[me];
@@ -2418,6 +2515,13 @@
         const oy = sPy[opp];
         let count = 0;
 
+        function pushUnique(sq) {
+          for (let i = 0; i < count; i++) {
+            if (outCodes[i] === sq) return;
+          }
+          outCodes[count++] = sq;
+        }
+
         for (let d = 0; d < 4; d++) {
           const dx = Engine.DIRS[d].dx;
           const dy = Engine.DIRS[d].dy;
@@ -2425,19 +2529,19 @@
           const ax = px + dx;
           const ay = py + dy;
           if (ax !== ox || ay !== oy) {
-            outCodes[count++] = ay * 9 + ax;
+            pushUnique(ay * 9 + ax);
           } else {
             const jx = ax + dx;
             const jy = ay + dy;
             if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, dx, dy)) {
-              outCodes[count++] = jy * 9 + jx;
+              pushUnique(jy * 9 + jx);
             } else {
               if (dx === 0) {
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, -1, 0)) outCodes[count++] = ay * 9 + (ax - 1);
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 1, 0)) outCodes[count++] = ay * 9 + (ax + 1);
+                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, -1, 0)) pushUnique(ay * 9 + (ax - 1));
+                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 1, 0)) pushUnique(ay * 9 + (ax + 1));
               } else {
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, -1)) outCodes[count++] = (ay - 1) * 9 + ax;
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, 1)) outCodes[count++] = (ay + 1) * 9 + ax;
+                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, -1)) pushUnique((ay - 1) * 9 + ax);
+                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, 1)) pushUnique((ay + 1) * 9 + ax);
               }
             }
           }
@@ -2445,43 +2549,46 @@
         return count;
       }
 
-      // 벽 후보 가지치기: 상대 최단경로 위·주변 + 양쪽 말 근처 + 기존 벽 연결점만 선별
-      function collectCandidateWallMask(oppPathCells, oppPathLen, maskOut) {
-        maskOut.fill(0);
+      // 작업용 스크래치 마스크 (generateOrderedMoves2P 내부 단일 단계에서만 사용 후 소비)
+      const oppDagCellMask = new Uint8Array(81);
+      const myPathCutMask = new Uint8Array(128);
+      const oppPathCutMask = new Uint8Array(128);
+      const wallCandMask = new Uint8Array(64);
+      const defBlockBonus = new Int16Array(300);
+      const tmpDistScratch = new Int16Array(81);
 
-        function markAroundCell(cx, cy, radius) {
-          const minWx = Math.max(0, cx - radius);
-          const maxWx = Math.min(7, cx + radius - 1);
-          const minWy = Math.max(0, cy - radius);
-          const maxWy = Math.min(7, cy + radius - 1);
-          for (let wy = minWy; wy <= maxWy; wy++) {
-            for (let wx = minWx; wx <= maxWx; wx++) {
+      function collectCandidateIntersections(oppCellMask, maskOut) {
+        maskOut.fill(0);
+        function markBox(cx, cy, r) {
+          const x0 = Math.max(0, cx - r);
+          const x1 = Math.min(7, cx + r - 1);
+          const y0 = Math.max(0, cy - r);
+          const y1 = Math.min(7, cy + r - 1);
+          for (let wy = y0; wy <= y1; wy++) {
+            for (let wx = x0; wx <= x1; wx++) {
               maskOut[wy * 8 + wx] = 1;
             }
           }
         }
 
-        // 1. 상대 최단경로 모든 칸 주변 교차점
-        for (let i = 0; i < oppPathLen; i++) {
-          const sq = oppPathCells[i];
-          markAroundCell(sq % 9, (sq / 9) | 0, 1);
+        // 1. 상대의 모든 동률 최단경로(DAG) 주변 교차점
+        for (let sq = 0; sq < 81; sq++) {
+          if (oppCellMask[sq]) markBox(sq % 9, (sq / 9) | 0, 1);
         }
-
-        // 2. 양쪽 플레이어 말 주변 반경 2
-        markAroundCell(sPx[0], sPy[0], 2);
-        markAroundCell(sPx[1], sPy[1], 2);
-
-        // 3. 이미 놓인 벽과 연결되어 우회로를 넓히는 인접 교차점
+        // 2. 양쪽 말 주변 반경 2
+        markBox(sPx[0], sPy[0], 2);
+        markBox(sPx[1], sPy[1], 2);
+        // 3. 이미 놓인 벽과 연결되는 확장 교차점
         for (let wy = 0; wy < 8; wy++) {
           for (let wx = 0; wx < 8; wx++) {
             if (!sHWalls[wy * 8 + wx] && !sVWalls[wy * 8 + wx]) continue;
             for (let dy = -2; dy <= 2; dy++) {
               for (let dx = -2; dx <= 2; dx++) {
                 if (Math.abs(dx) + Math.abs(dy) > 2) continue;
-                const nwx = wx + dx;
-                const nwy = wy + dy;
-                if (nwx >= 0 && nwx < 8 && nwy >= 0 && nwy < 8) {
-                  maskOut[nwy * 8 + nwx] = 1;
+                const nx = wx + dx;
+                const ny = wy + dy;
+                if (nx >= 0 && nx < 8 && ny >= 0 && ny < 8) {
+                  maskOut[ny * 8 + nx] = 1;
                 }
               }
             }
@@ -2489,23 +2596,142 @@
         }
       }
 
-      // 정렬된 합법 수 생성 (수 정렬: TT 최선수 -> 목표 즉시 도달 -> 경로 단축 이동 & 상대 경로 대폭 증가 벽)
-      const myPathScratch = new Int8Array(81);
-      const oppPathScratch = new Int8Array(81);
-      const myPathCutMask = new Uint8Array(128);
-      const oppPathCutMask = new Uint8Array(128);
-      const wallMaskScratch = new Uint8Array(64);
+      // 상대가 다음 턴에 내 경로를 +2칸 이상 폭증시키는 위협 벽이 있으면, 이를 선제 차단하는 교차/겹침 방어벽 탐지
+      function detectDefensiveAntiWalls(me, opp, myDist, oppDist) {
+        defBlockBonus.fill(0);
+        if (sWalls[opp] <= 0 || sWalls[me] <= 0) return false;
 
-      // 최단경로의 간선을 실제로 끊는 벽(0..63: H, 64..127: V)만 마킹 (끊지 않는 벽은 BFS 없이 거리 불변 보장)
-      function markWallsCuttingPath(pathCells, pathLen, cutOut) {
+        let foundThreat = false;
+        for (let idx = 0; idx < 64; idx++) {
+          const wx = idx % 8;
+          const wy = (idx / 8) | 0;
+          for (let oriIdx = 0; oriIdx < 2; oriIdx++) {
+            const cutIdx = (oriIdx === 0 ? 0 : 64) + idx;
+            if (!myPathCutMask[cutIdx]) continue;
+            const ori = oriIdx === 0 ? 'H' : 'V';
+            if (Engine.checkWallConflictRaw(sHWalls, sVWalls, wx, wy, ori) !== null) continue;
+
+            if (oriIdx === 0) sHWalls[idx] = true;
+            else sVWalls[idx] = true;
+
+            const myBlockedDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
+            let oppSelfOk = true;
+            if (myBlockedDist >= myDist + 2) {
+              oppSelfOk = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]) >= 0;
+            }
+
+            if (oriIdx === 0) sHWalls[idx] = false;
+            else sVWalls[idx] = false;
+
+            if (myBlockedDist < 0 || !oppSelfOk) continue;
+            const damage = myBlockedDist - myDist;
+            if (damage >= 2) {
+              foundThreat = true;
+              const urgency = Math.min(260, damage * 58);
+              if (oriIdx === 0) {
+                // 상대의 위협 가로벽(wx, wy)을 막는 세로 교차벽 및 좌우 겹침 가로벽
+                const crossCode = 200 + idx;
+                if (urgency > defBlockBonus[crossCode]) defBlockBonus[crossCode] = urgency;
+                if (wx > 0) {
+                  const leftH = 100 + wy * 8 + (wx - 1);
+                  if (urgency - 15 > defBlockBonus[leftH]) defBlockBonus[leftH] = urgency - 15;
+                }
+                if (wx < 7) {
+                  const rightH = 100 + wy * 8 + (wx + 1);
+                  if (urgency - 15 > defBlockBonus[rightH]) defBlockBonus[rightH] = urgency - 15;
+                }
+                wallCandMask[idx] = 1;
+                if (wx > 0) wallCandMask[wy * 8 + (wx - 1)] = 1;
+                if (wx < 7) wallCandMask[wy * 8 + (wx + 1)] = 1;
+              } else {
+                // 상대의 위협 세로벽(wx, wy)을 막는 가로 교차벽 및 상하 겹침 세로벽
+                const crossCode = 100 + idx;
+                if (urgency > defBlockBonus[crossCode]) defBlockBonus[crossCode] = urgency;
+                if (wy > 0) {
+                  const downV = 200 + (wy - 1) * 8 + wx;
+                  if (urgency - 15 > defBlockBonus[downV]) defBlockBonus[downV] = urgency - 15;
+                }
+                if (wy < 7) {
+                  const upV = 200 + (wy + 1) * 8 + wx;
+                  if (urgency - 15 > defBlockBonus[upV]) defBlockBonus[upV] = urgency - 15;
+                }
+                wallCandMask[idx] = 1;
+                if (wy > 0) wallCandMask[(wy - 1) * 8 + wx] = 1;
+                if (wy < 7) wallCandMask[(wy + 1) * 8 + wx] = 1;
+              }
+            }
+          }
+        }
+        return foundThreat;
+      }
+
+      // 정렬된 합법 수 생성 (초고속 전방 BFS + 루트/상위 깊이 다중 경로·방어벽 정밀 탐색 결합)
+      const fastPathScratch = new Int8Array(81);
+      const fastPrevScratch = new Int8Array(81);
+      const fastDistScratch = new Int16Array(81);
+
+      function extractSingleShortestPath(pIdx, outCells) {
+        const sx = sPx[pIdx];
+        const sy = sPy[pIdx];
+        const goalY = sGoal[pIdx];
+        if (sy === goalY) {
+          outCells[0] = sy * 9 + sx;
+          return 1;
+        }
+        fastDistScratch.fill(-1);
+        let head = 0;
+        let tail = 0;
+        const startSq = sy * 9 + sx;
+        fastDistScratch[startSq] = 0;
+        fastPrevScratch[startSq] = -1;
+        revQueue[tail++] = startSq;
+
+        let endSq = -1;
+        // 플레이어의 목표 방향을 최우선 탐색하도록 방향 순서 조정
+        const prefDy = goalY === 8 ? 1 : -1;
+        const dirOrder = prefDy === 1 ? [0, 2, 3, 1] : [1, 2, 3, 0];
+
+        while (head < tail) {
+          const sq = revQueue[head++];
+          const cx = sq % 9;
+          const cy = (sq / 9) | 0;
+          const nd = fastDistScratch[sq] + 1;
+          for (let k = 0; k < 4; k++) {
+            const d = dirOrder[k];
+            const dx = Engine.DIRS[d].dx;
+            const dy = Engine.DIRS[d].dy;
+            if (!Engine.canStepRaw(sHWalls, sVWalls, cx, cy, dx, dy)) continue;
+            const nx = cx + dx;
+            const ny = cy + dy;
+            const nsq = ny * 9 + nx;
+            if (fastDistScratch[nsq] !== -1) continue;
+            fastDistScratch[nsq] = nd;
+            fastPrevScratch[nsq] = sq;
+            if (ny === goalY) {
+              endSq = nsq;
+              head = tail;
+              break;
+            }
+            revQueue[tail++] = nsq;
+          }
+        }
+        if (endSq === -1) return -1;
+        let len = 0;
+        let cur = endSq;
+        while (cur !== -1) {
+          outCells[len++] = cur;
+          cur = fastPrevScratch[cur];
+        }
+        return len;
+      }
+
+      function markCutMaskFromSinglePath(pathCells, pathLen, cutOut) {
         cutOut.fill(0);
         for (let i = 0; i < pathLen - 1; i++) {
           const sq1 = pathCells[i];
           const sq2 = pathCells[i + 1];
-          const x1 = sq1 % 9;
-          const y1 = (sq1 / 9) | 0;
-          const x2 = sq2 % 9;
-          const y2 = (sq2 / 9) | 0;
+          const x1 = sq1 % 9, y1 = (sq1 / 9) | 0;
+          const x2 = sq2 % 9, y2 = (sq2 / 9) | 0;
           if (x1 === x2) {
             const wy = y1 < y2 ? y1 : y2;
             if (x1 < 8) cutOut[wy * 8 + x1] = 1;
@@ -2518,44 +2744,97 @@
         }
       }
 
-      function generateOrderedMoves2P(ttBestCode, maxWallsToKeep) {
+      function generateOrderedMoves2P(ttBestCode, maxWallsToKeep, ply, fullRootAnalysis) {
         const me = sTurn;
         const opp = 1 - me;
-        const myPathLen = extractShortestPathCells(me, myPathScratch);
-        const myDist = myPathLen - 1;
-        const oppPathLen = extractShortestPathCells(opp, oppPathScratch);
-        const oppDist = oppPathLen - 1;
+        const meSq = sPy[me] * 9 + sPx[me];
+        const oppSq = sPy[opp] * 9 + sPx[opp];
+
+        let myDist, oppDist;
+        let oppDagEdges = 0;
+
+        if (fullRootAnalysis) {
+          const myDistArr = plyMyDistArr[0];
+          const oppDistArr = plyOppDistArr[0];
+          computeReverseDist(sGoal[me], myDistArr);
+          computeReverseDist(sGoal[opp], oppDistArr);
+          myDist = myDistArr[meSq];
+          oppDist = oppDistArr[oppSq];
+          analyzeShortestDAG(meSq, myDistArr, null, myPathCutMask);
+          oppDagEdges = analyzeShortestDAG(oppSq, oppDistArr, oppDagCellMask, oppPathCutMask);
+        } else {
+          const myLen = extractSingleShortestPath(me, fastPathScratch);
+          myDist = myLen - 1;
+          markCutMaskFromSinglePath(fastPathScratch, myLen, myPathCutMask);
+
+          const oppLen = extractSingleShortestPath(opp, fastPathScratch);
+          oppDist = oppLen - 1;
+          oppDagCellMask.fill(0);
+          for (let i = 0; i < oppLen; i++) oppDagCellMask[fastPathScratch[i]] = 1;
+          markCutMaskFromSinglePath(fastPathScratch, oppLen, oppPathCutMask);
+        }
 
         const pawnCodes = new Int16Array(6);
         const pawnCount = genPawnCodes2P(me, pawnCodes);
-
         const scoredMoves = [];
+
+        const k1 = ply < MAX_PLY ? killer1[ply] : -1;
+        const k2 = ply < MAX_PLY ? killer2[ply] : -1;
 
         for (let i = 0; i < pawnCount; i++) {
           const code = pawnCodes[i];
           const nx = code % 9;
           const ny = (code / 9) | 0;
           if (ny === sGoal[me]) {
-            // 즉시 승리 수는 최우선 반환
-            return [{ code: code, orderScore: 999999 }];
+            return [{ code: code, orderScore: 999999, prior: 999999 }];
           }
-          const nextMyDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, nx, ny, 'y', sGoal[me]);
+
+          const nextMyDist = fullRootAnalysis
+            ? plyMyDistArr[0][code]
+            : Engine.bfsDistanceRaw(sHWalls, sVWalls, nx, ny, 'y', sGoal[me]);
           const stepGain = myDist - nextMyDist;
-          let orderScore = stepGain * 115;
-          if (code === ttBestCode) orderScore += 50000;
-          scoredMoves.push({ code: code, orderScore: orderScore });
+
+          // 상대 말 바로 코앞에 들어가 무료 점프를 헌납하는 수 감점
+          let jumpRisk = 0;
+          if (Math.abs(nx - sPx[opp]) + Math.abs(ny - sPy[opp]) === 1) {
+            const dxToMe = nx - sPx[opp];
+            const dyToMe = ny - sPy[opp];
+            if (Engine.canStepRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], dxToMe, dyToMe)) {
+              const jx = nx + dxToMe;
+              const jy = ny + dyToMe;
+              if (Engine.canStepRaw(sHWalls, sVWalls, nx, ny, dxToMe, dyToMe)) {
+                const oppJumpDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, jx, jy, 'y', sGoal[opp]);
+                if (oppJumpDist >= 0 && oppJumpDist <= oppDist - 2) jumpRisk = 90;
+              }
+            }
+          }
+
+          // 목표 방향 전진 선호 타이브레이커 (절대 무의미 후퇴 우선 방지)
+          const forwardDir = sGoal[me] === 8 ? (ny - sPy[me]) : (sPy[me] - ny);
+          const prior = stepGain * 135 + forwardDir * 6 - jumpRisk;
+          let orderScore = prior;
+          if (code === ttBestCode) orderScore += 60000;
+          else if (code === k1) orderScore += 3500;
+          else if (code === k2) orderScore += 2500;
+          scoredMoves.push({ code: code, orderScore: orderScore, prior: prior });
         }
 
         if (sWalls[me] > 0) {
-          collectCandidateWallMask(oppPathScratch, oppPathLen, wallMaskScratch);
-          markWallsCuttingPath(myPathScratch, myPathLen, myPathCutMask);
-          markWallsCuttingPath(oppPathScratch, oppPathLen, oppPathCutMask);
+          collectCandidateIntersections(oppDagCellMask, wallCandMask);
+          if (fullRootAnalysis) {
+            detectDefensiveAntiWalls(me, opp, myDist, oppDist);
+          } else {
+            defBlockBonus.fill(0);
+          }
+
+          const wallCost = WALL_CURVE[sWalls[me]] - WALL_CURVE[sWalls[me] - 1];
+          const isEarlyOpening = (rootTurnCount + ply) < 4 && oppDist >= 6;
           const wallCandidates = [];
 
           for (let idx = 0; idx < 64; idx++) {
-            const isTTIdxH = ttBestCode === 100 + idx;
-            const isTTIdxV = ttBestCode === 200 + idx;
-            if (!wallMaskScratch[idx] && !isTTIdxH && !isTTIdxV) continue;
+            const isSpecialH = (ttBestCode === 100 + idx) || (k1 === 100 + idx) || (k2 === 100 + idx);
+            const isSpecialV = (ttBestCode === 200 + idx) || (k1 === 200 + idx) || (k2 === 200 + idx);
+            if (!wallCandMask[idx] && !isSpecialH && !isSpecialV) continue;
 
             const wx = idx % 8;
             const wy = (idx / 8) | 0;
@@ -2566,23 +2845,34 @@
               const cutIdx = (oriIdx === 0 ? 0 : 64) + idx;
               const cutsOpp = oppPathCutMask[cutIdx] === 1;
               const cutsMy = myPathCutMask[cutIdx] === 1;
+              const defBonus = defBlockBonus[code];
+              const isSpecial = (code === ttBestCode) || (code === k1) || (code === k2);
 
-              // 상대 최단경로도 안 끊고 TT 최선수도 아니면 거리 이득이 0이므로 초반/중반 내부 탐색에서 즉시 스킵 가능
-              if (!cutsOpp && code !== ttBestCode && oppDist > 2) continue;
+              if (!cutsOpp && defBonus === 0 && !isSpecial && oppDist > 2) continue;
 
               if (Engine.checkWallConflictRaw(sHWalls, sVWalls, wx, wy, ori) !== null) continue;
 
               let newOppDist = oppDist;
               let newMyDist = myDist;
+              let dagSqueeze = 0;
 
-              if (cutsOpp || cutsMy) {
+              if (cutsOpp || cutsMy || oppDist <= 2) {
                 if (oriIdx === 0) sHWalls[idx] = true;
                 else sVWalls[idx] = true;
 
-                if (cutsOpp) {
-                  newOppDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]);
+                if (cutsOpp || oppDist <= 2) {
+                  if (fullRootAnalysis) {
+                    computeReverseDist(sGoal[opp], tmpDistScratch);
+                    newOppDist = tmpDistScratch[oppSq];
+                    if (newOppDist === oppDist) {
+                      const newEdges = analyzeShortestDAG(oppSq, tmpDistScratch, null, null);
+                      dagSqueeze = Math.max(0, oppDagEdges - newEdges);
+                    }
+                  } else {
+                    newOppDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]);
+                  }
                 }
-                if (newOppDist >= 0 && cutsMy) {
+                if (newOppDist >= 0 && (cutsMy || oppDist <= 2)) {
                   newMyDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
                 }
 
@@ -2590,19 +2880,34 @@
                 else sVWalls[idx] = false;
               }
 
-              if (newOppDist < 0 || newMyDist < 0) continue; // 경로 차단 불법 벽 제외
+              if (newOppDist < 0 || newMyDist < 0) continue;
 
               const deltaOpp = newOppDist - oppDist;
               const deltaMy = newMyDist - myDist;
               const netGain = deltaOpp - deltaMy;
+              const oppWallDist = Math.abs(sPx[opp] - (wx + 0.5)) + Math.abs(sPy[opp] - (wy + 0.5));
 
-              if (code !== ttBestCode && deltaOpp <= 0 && netGain <= 0 && oppDist > 2) continue;
+              if (!isSpecial && netGain < 0 && defBonus === 0) continue;
+              if (!isSpecial && deltaOpp <= 0 && dagSqueeze < 3 && defBonus <= 0 && oppDist > 2) continue;
+              // 상대 말과 멀리 떨어진 곳(4칸 초과)에 +1 이하의 엉뚱한 원거리 벽 설치 원천 차단
+              if (!isSpecial && defBonus <= 0 && oppWallDist > 3.8 && netGain < 2 && oppDist > 2) continue;
+              // 내 남은 벽이 2개 이하일 때는 확실한 이득(netGain >= 2)이나 긴급 방어가 아니면 벽 아낌
+              if (!isSpecial && sWalls[me] <= 2 && netGain < 2 && oppDist > 3 && defBonus < 150) continue;
 
-              let wScore = netGain * 110 + deltaOpp * 18 - 32;
-              if (oppDist <= 2 && deltaOpp >= 1) wScore += 75;
-              if (code === ttBestCode) wScore += 50000;
+              const proximityAdj = oppWallDist <= 2.2 ? 18 : (oppWallDist > 3.5 ? -22 : 0);
+              let prior = netGain * 118 + deltaOpp * 14 + Math.min(45, dagSqueeze * 6) + defBonus + proximityAdj - wallCost;
+              if (isEarlyOpening && netGain < 2 && defBonus === 0) {
+                prior -= 70;
+              }
+              if (oppDist <= 2 && deltaOpp >= 1) {
+                prior += 110;
+              }
+              let wScore = prior;
+              if (code === ttBestCode) wScore += 60000;
+              else if (code === k1) wScore += 3500;
+              else if (code === k2) wScore += 2500;
 
-              wallCandidates.push({ code: code, orderScore: wScore });
+              wallCandidates.push({ code: code, orderScore: wScore, prior: prior });
             }
           }
 
@@ -2617,7 +2922,7 @@
         return scoredMoves;
       }
 
-      // 현재 차례(sTurn) 관점 정적 평가 함수
+      // 초고속 정적 평가 함수 (리프 노드 속도 극대화 + 인접 점프 정밀 판정 + 비선형 벽 가치)
       function evaluateSearchBoard2P() {
         const me = sTurn;
         const opp = 1 - me;
@@ -2628,25 +2933,48 @@
         const dMe = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
         const dOpp = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]);
 
-        // 양쪽 모두 남은 벽이 0개일 때: 경로 길이와 차례만으로 승패 즉시 판정
-        // (단, 두 말이 근접해 직선 점프 변수가 있는 1칸 차이 접전은 탐색에서 1수 더 검증)
+        const manhattan = Math.abs(sPx[0] - sPx[1]) + Math.abs(sPy[0] - sPy[1]);
+        let tempoAdjust = 0;
+        let effDMe = dMe;
+
+        // 두 말이 바로 인접해 있을 때만 실제 점프·차단 여부를 정밀 계산 (나머지 92% 노드에서는 오버헤드 0!)
+        if (manhattan === 1) {
+          const pCount = genPawnCodes2P(me, evalPawnCodes);
+          let bestNextD = 99;
+          for (let i = 0; i < pCount; i++) {
+            const sq = evalPawnCodes[i];
+            const nd = Engine.bfsDistanceRaw(sHWalls, sVWalls, sq % 9, (sq / 9) | 0, 'y', sGoal[me]);
+            if (nd >= 0 && nd < bestNextD) bestNextD = nd;
+          }
+          if (bestNextD === 0) {
+            return EVAL_WEIGHTS.WIN_SCORE - 1;
+          }
+          effDMe = bestNextD + 1;
+          if (bestNextD <= dMe - 2) {
+            tempoAdjust = EVAL_WEIGHTS.JUMP_TEMPO_BONUS;
+          } else if (bestNextD >= dMe) {
+            tempoAdjust = -EVAL_WEIGHTS.BLOCKED_STEP_PENALTY;
+          }
+        } else if (dMe === 1) {
+          return EVAL_WEIGHTS.WIN_SCORE - 1;
+        }
+
+        // 양쪽 모두 남은 벽이 0개일 때: 경로 길이와 차례로 승패 즉시 판정
         if (sWalls[0] === 0 && sWalls[1] === 0) {
-          const manhattan = Math.abs(sPx[0] - sPx[1]) + Math.abs(sPy[0] - sPy[1]);
-          if (manhattan > 2 || Math.abs(dOpp - dMe) >= 2) {
-            if (dMe <= dOpp) {
-              return EVAL_WEIGHTS.ZERO_WALL_WIN_BASE + (dOpp - dMe) * EVAL_WEIGHTS.PATH_DIFF_W1 - dMe * 5;
+          if (manhattan > 2 || Math.abs(dOpp - effDMe) >= 2) {
+            if (effDMe <= dOpp) {
+              return EVAL_WEIGHTS.ZERO_WALL_WIN_BASE + (dOpp - effDMe) * EVAL_WEIGHTS.PATH_DIFF_W1 - effDMe * 6;
             }
-            return -EVAL_WEIGHTS.ZERO_WALL_WIN_BASE + (dOpp - dMe) * EVAL_WEIGHTS.PATH_DIFF_W1 + dOpp * 5;
+            return -EVAL_WEIGHTS.ZERO_WALL_WIN_BASE + (dOpp - effDMe) * EVAL_WEIGHTS.PATH_DIFF_W1 + dOpp * 6;
           }
         }
 
         const pathTerm = (dOpp - dMe) * EVAL_WEIGHTS.PATH_DIFF_W1;
-        const wallTerm = (sWalls[me] - sWalls[opp]) * EVAL_WEIGHTS.WALL_DIFF_W2;
+        const wallTerm = WALL_CURVE[sWalls[me]] - WALL_CURVE[sWalls[opp]];
         const myProgress = me === 0 ? sPy[0] : (8 - sPy[1]);
         const oppProgress = opp === 0 ? sPy[0] : (8 - sPy[1]);
-        const progressTerm = (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_BONUS;
 
-        return pathTerm + wallTerm + EVAL_WEIGHTS.TURN_BONUS + progressTerm;
+        return pathTerm + wallTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * 2;
       }
 
       function makeCodeMove(code) {
@@ -2661,7 +2989,7 @@
           sPx[me] = code % 9;
           sPy[me] = (code / 9) | 0;
           sTurn = 1 - me;
-          return oldSq; // 복원용 이전 칸 반환
+          return oldSq;
         }
 
         const oldWallCnt = sWalls[me];
@@ -2718,6 +3046,7 @@
         }
       }
 
+      // Principal Variation Search (PVS) + Alpha-Beta + TT + Killer Moves
       function negamax(depth, alpha, beta, ply) {
         nodesVisited++;
         if ((nodesVisited & 15) === 0 && Date.now() >= searchDeadline) {
@@ -2727,13 +3056,22 @@
 
         const opp = 1 - sTurn;
         if (sPy[opp] === sGoal[opp]) {
-          return -(EVAL_WEIGHTS.WIN_SCORE - ply);
+          // 패배 확정 수순에서도 내 목표에 최대한 가까이 전진하며 끝까지 저항하도록 잔여 거리 반영 (역주행 원천 차단!)
+          const remDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[sTurn], sPy[sTurn], 'y', sGoal[sTurn]);
+          return -(EVAL_WEIGHTS.WIN_SCORE - ply * 30 + Math.min(25, Math.max(0, remDist)));
         }
         if (sPy[sTurn] === sGoal[sTurn]) {
-          return EVAL_WEIGHTS.WIN_SCORE - ply;
+          return EVAL_WEIGHTS.WIN_SCORE - ply * 30;
         }
 
-        // 양쪽 다 벽이 0개이고 말 간 거리가 떨어져 있으면 깊이 잔여분과 무관하게 즉시 종반 계산
+        // 정확한 Zobrist 국면 반복 감지 (벽 배치가 같을 때만 왕복 루프로 판정)
+        if (ply > 0 && isPositionRepeated(ply)) {
+          return -EVAL_WEIGHTS.REPETITION_PENALTY;
+        }
+
+        pathHashHi[ply] = sHashHi;
+        pathHashLo[ply] = sHashLo;
+
         if (sWalls[0] === 0 && sWalls[1] === 0) {
           const manhattan = Math.abs(sPx[0] - sPx[1]) + Math.abs(sPy[0] - sPy[1]);
           if (manhattan > 2 || depth <= 0) {
@@ -2751,7 +3089,7 @@
 
         if (ttFlag[ttIdx] !== 0 && ttKeyHi[ttIdx] === sHashHi && ttKeyLo[ttIdx] === sHashLo) {
           ttBestCode = ttMove[ttIdx];
-          if (ttDepth[ttIdx] >= depth) {
+          if (ply > 0 && ttDepth[ttIdx] >= depth) {
             const cachedScore = ttScore[ttIdx];
             const flag = ttFlag[ttIdx];
             if (flag === TT_EXACT) return cachedScore;
@@ -2761,8 +3099,9 @@
           }
         }
 
-        const maxWalls = depth >= 3 ? 12 : 16;
-        const moves = generateOrderedMoves2P(ttBestCode, maxWalls);
+        const maxWalls = depth >= 3 ? 11 : 13;
+        const fullRootAnalysis = ply === 0;
+        const moves = generateOrderedMoves2P(ttBestCode, maxWalls, ply, fullRootAnalysis);
         if (moves.length === 0) {
           return evaluateSearchBoard2P();
         }
@@ -2773,7 +3112,18 @@
         for (let i = 0; i < moves.length; i++) {
           const code = moves[i].code;
           const prevSq = makeCodeMove(code);
-          const score = -negamax(depth - 1, -beta, -alpha, ply + 1);
+
+          let score;
+          if (i === 0) {
+            score = -negamax(depth - 1, -beta, -alpha, ply + 1);
+          } else {
+            // Null-Window 탐색 후 유망할 때만 전체 창 재탐색 (PVS 가속)
+            score = -negamax(depth - 1, -alpha - 1, -alpha, ply + 1);
+            if (!searchAborted && score > alpha && score < beta) {
+              score = -negamax(depth - 1, -beta, -alpha, ply + 1);
+            }
+          }
+
           unmakeCodeMove(code, prevSq);
 
           if (searchAborted) return 0;
@@ -2786,6 +3136,10 @@
             alpha = score;
           }
           if (alpha >= beta) {
+            if (ply < MAX_PLY && code !== killer1[ply]) {
+              killer2[ply] = killer1[ply];
+              killer1[ply] = code;
+            }
             break;
           }
         }
@@ -2802,21 +3156,6 @@
         return bestScore;
       }
 
-      // 기보 히스토리에서 플레이어별 과거 방문 칸 빈도 계산 (반복 수 방지용)
-      function buildRecentCellCounts(state, playerIndex) {
-        const counts = new Uint8Array(81);
-        const history = state.history;
-        // 최근 12수 내 자기 말 위치 추적
-        const start = Math.max(0, history.length - 14);
-        for (let i = start; i < history.length; i++) {
-          const h = history[i];
-          if (h.player === playerIndex && h.type === 'move') {
-            counts[h.fromY * 9 + h.fromX]++;
-          }
-        }
-        return counts;
-      }
-
       // 2인 AI 최선수 탐색
       function chooseMove2P(state, options) {
         const opts = options || {};
@@ -2824,7 +3163,7 @@
         const me = state.currentPlayer;
         const legalPawnMoves = Engine.getLegalPawnMoves(state, me);
 
-        // 즉시 승리 가능한 칸이 있으면 모든 난이도에서 즉시 골인
+        // 1턴 즉시 골인 가능 시 즉시 승리
         for (let i = 0; i < legalPawnMoves.length; i++) {
           if (legalPawnMoves[i].y === state.players[me].goalValue) {
             return {
@@ -2836,13 +3175,15 @@
           }
         }
 
-        // 쉬움 난이도: 깊이 1, 가끔 차선책을 두며 벽을 비효율적으로 사용
-        if (difficulty === 'easy') {
-          loadSearchBoard(state);
-          const recentCounts = buildRecentCellCounts(state, me);
+        loadSearchBoard(state);
+        pathHashHi[0] = sHashHi;
+        pathHashLo[0] = sHashLo;
+        killer1.fill(-1);
+        killer2.fill(-1);
 
-          // 벽이 남아 있을 때 약 28% 확률로 비효율적인 벽(상대 경로 이득이 적거나 무작위 근처 합법 벽) 사용
-          if (state.players[me].walls > 0 && Math.random() < 0.28) {
+        // 쉬움 난이도: 깊이 1, 가끔 차선책 선택 및 비효율적인 벽 사용 (단, 말도 안 되는 후퇴는 지양)
+        if (difficulty === 'easy') {
+          if (state.players[me].walls > 0 && Math.random() < 0.25) {
             const allWalls = Engine.getLegalWallMoves(state, me);
             if (allWalls.length > 0) {
               const pick = allWalls[Math.floor(Math.random() * allWalls.length)];
@@ -2850,23 +3191,19 @@
             }
           }
 
-          const candidates = generateOrderedMoves2P(-1, 10);
+          const candidates = generateOrderedMoves2P(-1, 10, 0, false);
           const scored = [];
           for (let i = 0; i < candidates.length; i++) {
             const code = candidates[i].code;
             const prevSq = makeCodeMove(code);
-            let sc = -evaluateSearchBoard2P();
+            let sc = isPositionRepeated(1) ? -EVAL_WEIGHTS.REPETITION_PENALTY : -evaluateSearchBoard2P();
             unmakeCodeMove(code, prevSq);
-            if (code < 100 && recentCounts[code] > 0) {
-              sc -= recentCounts[code] * EVAL_WEIGHTS.REPETITION_PENALTY;
-            }
             scored.push({ code: code, score: sc });
           }
           scored.sort(function (a, b) { return b.score - a.score; });
 
-          // 상위 후보 중 가끔(40%) 2~3번째 차선책 선택
           let pickIdx = 0;
-          if (scored.length > 1 && Math.random() < 0.40) {
+          if (scored.length > 1 && Math.random() < 0.38) {
             pickIdx = Math.min(scored.length - 1, 1 + Math.floor(Math.random() * Math.min(2, scored.length - 1)));
           }
           const chosenMove = decodeMove(scored[pickIdx].code);
@@ -2878,24 +3215,26 @@
           };
         }
 
-        // 보통(깊이 2~3, 0.8초) 및 어려움(반복 심화, 2.5초)
+        // 보통(깊이 5, 0.9초) 및 어려움(반복 심화 최대 16수, 2.5초)
         const timeLimitMs = typeof opts.timeLimitMs === 'number'
           ? opts.timeLimitMs
-          : (DIFFICULTY_LIMITS[difficulty] || 800);
+          : (DIFFICULTY_LIMITS[difficulty] || 900);
         const maxDepth = typeof opts.maxDepth === 'number'
           ? opts.maxDepth
-          : (difficulty === 'medium' ? 3 : 12);
+          : (difficulty === 'medium' ? 5 : 16);
 
-        loadSearchBoard(state);
-        const recentCounts = buildRecentCellCounts(state, me);
         const startTime = Date.now();
         searchDeadline = startTime + timeLimitMs;
         searchAborted = false;
         nodesVisited = 0;
 
-        let rootMoves = generateOrderedMoves2P(-1, 20);
+        const ttIdx0 = (sHashLo ^ (sHashHi >>> 9)) & TT_MASK;
+        const rootTTHint = (ttFlag[ttIdx0] !== 0 && ttKeyHi[ttIdx0] === sHashHi && ttKeyLo[ttIdx0] === sHashLo)
+          ? ttMove[ttIdx0]
+          : -1;
+
+        let rootMoves = generateOrderedMoves2P(rootTTHint, 22, 0, true);
         if (rootMoves.length === 0) {
-          // 만약 후보 가지치기가 비었다면 전체 합법 수로 안전 폴백
           const fallbackLegal = Engine.getLegalMoves(state, me);
           const fb = fallbackLegal[0];
           return { move: fb, notation: fb.notation, score: 0, depth: 1 };
@@ -2910,29 +3249,40 @@
           let iterBestScore = -9999999;
           let alpha = -9999999;
           const beta = 9999999;
-
           const nextOrder = [];
+          let evaluatedCount = 0;
 
           for (let i = 0; i < rootMoves.length; i++) {
             const code = rootMoves[i].code;
+            const prior = rootMoves[i].prior || 0;
             const prevSq = makeCodeMove(code);
-            let score = -negamax(depth - 1, -beta, -alpha, 1);
+
+            let score;
+            let isExact = false;
+            if (i === 0 || depth <= 2) {
+              score = -negamax(depth - 1, -beta, -alpha, 1);
+              isExact = true;
+            } else {
+              score = -negamax(depth - 1, -alpha - 1, -alpha, 1);
+              if (!searchAborted && score > alpha) {
+                score = -negamax(depth - 1, -beta, -alpha, 1);
+                isExact = true;
+              }
+            }
+
             unmakeCodeMove(code, prevSq);
 
             if (searchAborted) break;
 
-            // 반복 위치 페널티 적용 (무한루프 원천 차단)
-            if (code < 100 && recentCounts[code] > 0) {
-              score -= recentCounts[code] * EVAL_WEIGHTS.REPETITION_PENALTY;
-            }
-            // 보통 난이도에서는 동점 수 사이 미세 변화 부여
-            if (difficulty === 'medium' && !opts.deterministic) {
-              score += Math.floor((Math.random() - 0.5) * 8);
-            }
+            evaluatedCount++;
+            // PVS fail-low 수는 상한값만 반환되므로 기존 정렬 순서를 보존하고, 새 최선수(isExact && score > iterBestScore)만 최상단 승격
+            nextOrder.push({
+              code: code,
+              orderScore: isExact ? score : (alpha - 1000 - i),
+              prior: prior
+            });
 
-            nextOrder.push({ code: code, orderScore: score });
-
-            if (score > iterBestScore) {
+            if (isExact && score > iterBestScore) {
               iterBestScore = score;
               iterBestCode = code;
             }
@@ -2941,23 +3291,29 @@
             }
           }
 
-          if (searchAborted) {
+          if (!searchAborted) {
+            bestCode = iterBestCode;
+            bestScore = iterBestScore;
+            completedDepth = depth;
+
+            nextOrder.sort(function (a, b) {
+              if (b.orderScore !== a.orderScore) return b.orderScore - a.orderScore;
+              return (b.prior || 0) - (a.prior || 0);
+            });
+            rootMoves = nextOrder;
+          } else if (evaluatedCount >= 1 && iterBestScore > bestScore && iterBestCode !== bestCode) {
+            bestCode = iterBestCode;
+            bestScore = iterBestScore;
+            break;
+          } else {
             break;
           }
 
-          bestCode = iterBestCode;
-          bestScore = iterBestScore;
-          completedDepth = depth;
-
-          // 이전 반복의 점수를 기준으로 다음 반복 루트 수 재정렬 (PV 최우선)
-          nextOrder.sort(function (a, b) { return b.orderScore - a.orderScore; });
-          rootMoves = nextOrder;
-
-          if (Math.abs(bestScore) >= EVAL_WEIGHTS.WIN_SCORE - 50) {
-            break; // 확정 승패 발견 시 조기 종료
+          if (Math.abs(bestScore) >= EVAL_WEIGHTS.WIN_SCORE - 500) {
+            break;
           }
-          if (Date.now() - startTime >= timeLimitMs * 0.62) {
-            break; // 남은 시간으로 다음 깊이 완주 어려우면 안전 반환
+          if (Date.now() - startTime >= timeLimitMs * 0.82) {
+            break;
           }
         }
 
@@ -2971,7 +3327,7 @@
         };
       }
 
-      // 4인 모드 평가 함수 (me 관점: 내 최단거리는 줄이고, 선두 상대의 최단거리는 늘림)
+      // 4인 모드 정밀 평가 함수 (내 최단거리 단축 + 선두 견제 + 점프 헌납 회피 + 남은 벽 보존)
       function evaluateState4PForPlayer(state, me) {
         if (state.winner !== null) {
           return state.winner === me ? EVAL_WEIGHTS.WIN_SCORE : -EVAL_WEIGHTS.WIN_SCORE;
@@ -2991,17 +3347,38 @@
           oppDistSum += dists[i];
         }
         const avgOppDist = oppDistSum / 3;
-        return (minOppDist - dists[me]) * 115 +
-          Math.round((avgOppDist - dists[me]) * 28) +
-          state.players[me].walls * 30;
+        const wallBonus = state.players[me].walls * 40;
+        return (minOppDist - dists[me]) * 120 +
+          Math.round((avgOppDist - dists[me]) * 30) +
+          wallBonus;
       }
 
-      // 4인 AI 탐색 (1~2수 탐색, 선두 플레이어 견제 벽 우선)
+      // 4인 모드 동일 배치 반복 확인 (벽 개수가 동일할 때만 반복으로 판정해 정당한 우회 보호)
+      function is4PPositionRepeated(state, nextState, me) {
+        const curWallTotal = nextState.walls.length;
+        const targetX = nextState.players[me].x;
+        const targetY = nextState.players[me].y;
+        const hist = state.history;
+        let wallsSeen = state.walls.length;
+
+        for (let i = hist.length - 1; i >= 0; i--) {
+          const h = hist[i];
+          if (h.type === 'wall') {
+            wallsSeen--;
+            break; // 새 벽이 놓인 이후라면 과거 위치로 돌아가도 정당한 우회임
+          }
+          if (h.player === me && h.fromX === targetX && h.fromY === targetY && wallsSeen === curWallTotal) {
+            return true;
+          }
+        }
+        return false;
+      }
+
+      // 4인 AI 탐색 (선두 상대 견제 + 다음 차례 및 선두 응수 2수 탐색)
       function chooseMove4P(state, options) {
         const opts = options || {};
         const difficulty = opts.difficulty || 'medium';
         const me = state.currentPlayer;
-        const recentCounts = buildRecentCellCounts(state, me);
 
         const pawnMoves = Engine.getLegalPawnMoves(state, me);
         const myGoalAxis = state.players[me].goalAxis;
@@ -3014,7 +3391,6 @@
           }
         }
 
-        // 가장 앞서 있는 선두 상대 찾기
         let leaderIdx = (me + 1) % 4;
         let leaderPath = null;
         let leaderDist = 999;
@@ -3036,13 +3412,13 @@
           const mv = pawnMoves[i];
           const nextSt = Engine.applyMove(state, mv);
           let sc = evaluateState4PForPlayer(nextSt, me);
-          const sq = mv.y * 9 + mv.x;
-          if (recentCounts[sq] > 0) sc -= recentCounts[sq] * EVAL_WEIGHTS.REPETITION_PENALTY;
+          if (is4PPositionRepeated(state, nextSt, me)) {
+            sc -= EVAL_WEIGHTS.REPETITION_PENALTY;
+          }
           candidates.push({ move: mv, nextState: nextSt, preScore: sc });
         }
 
         if (state.players[me].walls > 0) {
-          // 선두 플레이어 최단경로 위·주변 벽 우선 후보 추출
           const mask = new Uint8Array(64);
           if (leaderPath) {
             for (let i = 0; i < leaderPath.length; i++) {
@@ -3054,9 +3430,7 @@
               }
             }
           }
-          // 다른 위험 상대(거리 <= 3) 주변도 추가
           for (let p = 0; p < 4; p++) {
-            if (p === me) continue;
             const pl = state.players[p];
             for (let wy = Math.max(0, pl.y - 1); wy <= Math.min(7, pl.y); wy++) {
               for (let wx = Math.max(0, pl.x - 1); wx <= Math.min(7, pl.x); wx++) {
@@ -3073,7 +3447,13 @@
             for (let o = 0; o < 2; o++) {
               const ori = o === 0 ? 'H' : 'V';
               if (!Engine.checkWallPlacement(state, wx, wy, ori, me).valid) continue;
-              const mv = { type: 'wall', wx: wx, wy: wy, orientation: ori, notation: Engine.moveToNotation({ type: 'wall', wx: wx, wy: wy, orientation: ori }) };
+              const mv = {
+                type: 'wall',
+                wx: wx,
+                wy: wy,
+                orientation: ori,
+                notation: Engine.moveToNotation({ type: 'wall', wx: wx, wy: wy, orientation: ori })
+              };
               const nextSt = Engine.applyMove(state, mv);
               const newLeaderDist = Engine.bfsDistanceRaw(
                 nextSt.hWalls, nextSt.vWalls,
@@ -3087,15 +3467,17 @@
               );
               const leaderDelay = newLeaderDist - leaderDist;
               const myDelay = newMyDist - myDist;
-              if (difficulty !== 'easy' && leaderDelay <= 0 && leaderDist > 2) continue;
+              if (difficulty !== 'easy' && (leaderDelay - myDelay) <= 0 && leaderDist > 2) continue;
 
-              const sc = evaluateState4PForPlayer(nextSt, me) + leaderDelay * 28 - myDelay * 20;
+              // 초반 무의미한 벽 소모 억제 (선두가 아직 멀 때는 2칸 이상 지연시키는 벽만 선호)
+              let sc = evaluateState4PForPlayer(nextSt, me) + leaderDelay * 32 - myDelay * 28;
+              if (leaderDist >= 5 && leaderDelay < 2) sc -= 55;
               wallList.push({ move: mv, nextState: nextSt, preScore: sc });
             }
           }
 
           wallList.sort(function (a, b) { return b.preScore - a.preScore; });
-          const keepCount = difficulty === 'easy' ? 12 : 10;
+          const keepCount = difficulty === 'easy' ? 10 : 12;
           for (let i = 0; i < Math.min(wallList.length, keepCount); i++) {
             candidates.push(wallList[i]);
           }
@@ -3105,16 +3487,15 @@
 
         if (difficulty === 'easy') {
           let idx = 0;
-          if (candidates.length > 1 && Math.random() < 0.42) {
-            idx = Math.min(candidates.length - 1, 1 + Math.floor(Math.random() * Math.min(3, candidates.length - 1)));
+          if (candidates.length > 1 && Math.random() < 0.38) {
+            idx = Math.min(candidates.length - 1, 1 + Math.floor(Math.random() * Math.min(2, candidates.length - 1)));
           }
           return { move: candidates[idx].move, notation: candidates[idx].move.notation, score: candidates[idx].preScore, depth: 1 };
         }
 
-        // 보통 / 어려움: 상위 후보에 대해 다음 차례(또는 선두 상대)의 최선 응수까지 고려하는 2수 탐색
-        const timeLimit = typeof opts.timeLimitMs === 'number' ? opts.timeLimitMs : (difficulty === 'hard' ? 850 : 450);
+        const timeLimit = typeof opts.timeLimitMs === 'number' ? opts.timeLimitMs : (difficulty === 'hard' ? 1000 : 500);
         const deadline = Date.now() + timeLimit;
-        const topK = Math.min(candidates.length, difficulty === 'hard' ? 12 : 7);
+        const topK = Math.min(candidates.length, difficulty === 'hard' ? 14 : 9);
 
         let bestMove = candidates[0].move;
         let bestScore = -9999999;
@@ -3126,17 +3507,21 @@
           let scoreAfterReply = cand.preScore;
 
           if (st1.winner === null) {
-            // 다음 차례 플레이어의 합법 이동 응수 시뮬레이션
+            // 다음 차례 플레이어의 합법 이동 + 선두 플레이어의 전진 위협을 함께 검증
             const nextP = st1.currentPlayer;
             const replies = Engine.getLegalPawnMoves(st1, nextP);
             let worstForMe = 9999999;
             for (let r = 0; r < replies.length; r++) {
               const st2 = Engine.applyMove(st1, replies[r]);
+              if (st2.winner !== null && st2.winner !== me) {
+                worstForMe = -EVAL_WEIGHTS.WIN_SCORE;
+                break;
+              }
               const ev = evaluateState4PForPlayer(st2, me);
               if (ev < worstForMe) worstForMe = ev;
             }
             if (replies.length > 0) {
-              scoreAfterReply = Math.round(cand.preScore * 0.35 + worstForMe * 0.65);
+              scoreAfterReply = Math.round(cand.preScore * 0.30 + worstForMe * 0.70);
             }
           }
 
@@ -3161,14 +3546,11 @@
           ? chooseMove4P(state, options)
           : chooseMove2P(state, options);
 
-        // 어떤 예외 상황에서도 불법 수를 반환하지 않도록 Engine으로 최종 검증
         if (rawResult && rawResult.move) {
           try {
             Engine.applyMove(state, rawResult.move);
             return rawResult;
-          } catch (e) {
-            // 폴백: 첫 번째 합법 말 이동 반환
-          }
+          } catch (e) {}
         }
         const safeMoves = Engine.getLegalPawnMoves(state, state.currentPlayer);
         if (safeMoves.length > 0) {
@@ -3177,7 +3559,7 @@
         return null;
       }
 
-      // 사람(player 0) 기준 형세 평가 반환 (형세 바 & 분석 모드용)
+      // 사람(focusPlayer) 기준 형세 평가 반환 (형세 바 & 분석 모드용)
       function evaluateState(state, options) {
         const focusPlayer = (options && typeof options.focusPlayer === 'number') ? options.focusPlayer : 0;
 
@@ -3192,17 +3574,15 @@
               oppIndex: 1 - focusPlayer
             };
           }
+          loadSearchBoard(state);
+          const rawForTurn = evaluateSearchBoard2P();
+          const rawScore = state.currentPlayer === focusPlayer ? rawForTurn : -rawForTurn;
           const opp = 1 - focusPlayer;
           const spMy = Engine.bfsShortestPath(state, focusPlayer);
           const spOpp = Engine.bfsShortestPath(state, opp);
           const dMy = spMy ? spMy.distance : 99;
           const dOpp = spOpp ? spOpp.distance : 99;
-
-          const pathDiff = (dOpp - dMy) * EVAL_WEIGHTS.PATH_DIFF_W1;
-          const wallDiff = (state.players[focusPlayer].walls - state.players[opp].walls) * EVAL_WEIGHTS.WALL_DIFF_W2;
-          const turnSign = state.currentPlayer === focusPlayer ? EVAL_WEIGHTS.TURN_BONUS : -EVAL_WEIGHTS.TURN_BONUS;
-          const rawScore = pathDiff + wallDiff + turnSign;
-          const winProb = Math.max(3, Math.min(97, Math.round(50 + 50 * Math.tanh(rawScore / 320))));
+          const winProb = Math.max(3, Math.min(97, Math.round(50 + 50 * Math.tanh(rawScore / 340))));
 
           return {
             rawScore: rawScore,
@@ -3213,7 +3593,6 @@
           };
         }
 
-        // 4인 모드: 사람(focusPlayer) vs 가장 앞선 선두 상대 기준 유불리 계산
         const spMy = Engine.bfsShortestPath(state, focusPlayer);
         const dMy = spMy ? spMy.distance : 99;
         let bestOppIdx = (focusPlayer + 1) % 4;
@@ -3246,10 +3625,10 @@
         };
       }
 
-      // 게임 종료 후 전체 수순 정밀 분석 (각 수마다 형세 변화 + 크게 손해 본 수 및 대안 추천 계산)
+      // 게임 종료 후 전체 수순 정밀 분석
       function analyzeGame(states, options) {
         const focusPlayer = (options && typeof options.focusPlayer === 'number') ? options.focusPlayer : 0;
-        const perMoveMs = states.length > 45 ? 30 : 48;
+        const perMoveMs = states.length > 45 ? 36 : 55;
         clearTT();
 
         const evals = [];
@@ -3257,7 +3636,7 @@
           evals.push(evaluateState(states[i], { focusPlayer: focusPlayer }));
         }
 
-        const moveReports = [null]; // index 0은 초기 국면이므로 착수 없음
+        const moveReports = [null];
         for (let i = 1; i < states.length; i++) {
           const prevState = states[i - 1];
           const nextState = states[i];
@@ -3267,7 +3646,7 @@
           const bestRes = chooseMove(prevState, {
             difficulty: 'hard',
             timeLimitMs: perMoveMs,
-            maxDepth: prevState.mode === 2 ? 3 : 2,
+            maxDepth: prevState.mode === 2 ? 4 : 2,
             deterministic: true
           });
 
@@ -3275,7 +3654,6 @@
           const evBestFocus = evaluateState(bestState, { focusPlayer: mover });
           const evActualFocus = evaluateState(nextState, { focusPlayer: mover });
 
-          // 착수자 관점 손실 점수 계산
           let loss = Math.max(0, evBestFocus.rawScore - evActualFocus.rawScore);
           if (bestRes && bestRes.notation === actualMove.notation) {
             loss = 0;
@@ -3283,13 +3661,13 @@
 
           let grade = 'good';
           let badge = '';
-          if (loss >= 210) {
+          if (loss >= 220) {
             grade = 'blunder';
             badge = '?? 패착급 실수';
-          } else if (loss >= 115) {
+          } else if (loss >= 120) {
             grade = 'mistake';
             badge = '? 실수';
-          } else if (loss >= 65) {
+          } else if (loss >= 70) {
             grade = 'inaccuracy';
             badge = '?! 아쉬운 수';
           }
