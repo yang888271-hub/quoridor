@@ -1604,6 +1604,7 @@
       </div>
 
       <div class="modal-actions">
+        <button type="button" id="btn-online-local" style="display:none;">로컬 2인으로 이어 두기</button>
         <button type="button" id="btn-online-back">처음으로</button>
         <button type="button" id="btn-online-disconnect">연결 끊기</button>
         <button type="button" id="btn-online-close" class="primary">닫기</button>
@@ -1665,7 +1666,8 @@
         <li><strong>재대국</strong>: 대국이 끝나면 아무 쪽이나 <strong>새 게임(N)</strong>을 누르면 같은 상대와 바로 다시 둡니다.</li>
         <li><strong>공정한 대국</strong>: 온라인 대국 중에는 무르기·다시하기·힌트·난이도 변경을 쓸 수 없습니다. 지난 수를 보는 리플레이는 가능합니다.</li>
         <li><strong>연결이 안 될 때</strong>: 두 기기를 <strong>같은 Wi-Fi</strong>에 연결해 다시 시도해 보세요. LTE/5G·회사망처럼 직접 연결이 막힌 곳은 온라인 창의 <strong>중계(TURN) 서버 설정</strong>에 서버 정보를 넣고 <strong>중계 연결 테스트</strong>로 확인하면 연결할 수 있습니다.</li>
-        <li><strong>새로고침 주의</strong>: 페이지를 새로고침하면 연결이 끊기고, 진행 중이던 판은 같은 국면의 <strong>2인 로컬 대국</strong>으로 이어집니다. 다시 온라인으로 두려면 초대부터 새로 진행하세요.</li>
+        <li><strong>끊겼을 때 재접속</strong>: 연결이 끊기거나 한쪽이 새로고침해도 대국은 그대로 저장됩니다. <strong>아무나</strong> [온라인] → <strong>방 만들기</strong>로 다시 초대하고 상대가 참가하면, 같은 진영·같은 기보로 <strong>이어서 둡니다</strong>. 끊긴 동안에는 수를 둘 수 없습니다. 잠깐 신호가 약해진 정도는 자동으로 다시 연결됩니다.</li>
+        <li><strong>혼자 이어 두기</strong>: 상대가 돌아오지 않으면 온라인 창의 <strong>로컬 2인으로 이어 두기</strong>로 같은 국면을 한 기기에서 이어서 둘 수 있습니다.</li>
       </ul>
 
       <div class="modal-actions">
@@ -3186,8 +3188,11 @@
         }
 
         // 정확한 Zobrist 국면 반복 감지 (벽 배치가 같을 때만 왕복 루프로 판정)
+        // 이 노드는 "반복을 만든 수"를 받은 쪽(현재 차례) 시점이므로 +값을 돌려줘야
+        // 부모(반복을 만든 쪽)가 부호 반전 후 -REPETITION_PENALTY를 받습니다.
+        // (과거 -값 반환 → 반복을 만든 쪽이 오히려 +350 보너스를 받아 왕복 루프에 빠지던 버그 수정)
         if (ply > 0 && isPositionRepeated(ply)) {
-          return -EVAL_WEIGHTS.REPETITION_PENALTY;
+          return EVAL_WEIGHTS.REPETITION_PENALTY;
         }
 
         pathHashHi[ply] = sHashHi;
@@ -3288,153 +3293,200 @@
        * --------------------------------------------------------------------- */
       const OPENING_BOOK = Object.freeze({/*BOOK_DATA_BEGIN*/
         'b1d9/10/8/b1h,d1h': 'c8h',
-        'c1d9/9/8/b1h,d1h,d7h': 'b1',
+        'c1d8/9/8/d1h,d7h,f1h': 'c8v',
         'c1d9/9/8/b1h,d1h,d8h': 'b1',
         'c1e8/10/8/c2h,d1h': 'd7h',
-        'c1e9/10/8/b1h,d1h': 'd7h',
+        'c1e8/9/7/b1h,d1h,d7h,f1h': 'e8v',
+        'c1e9/10/8/b1h,d1h': 'd8h',
+        'c1e9/9/8/d1h,d7h,f1h': 'd8v',
+        'c1f8/9/8/d1h,d7h,f1h': 'f7h',
+        'c1f9/9/8/b2h,d2h,d8h': 'e7h',
+        'c1g9/9/8/d1h,d7h,f1h': 'c2',
         'c2e8/10/8/c2h,e2h': 'e7v',
         'd1a9/8/10/b8h,d8h': 'd2',
-        'd1b9/8/9/b8h,c1h,d8h': 'a1h',
+        'd1b9/8/9/b8h,c1h,d8h': 'e1',
         'd1b9/8/9/b8h,d1h,d8h': 'c1',
-        'd1b9/8/9/b8h,d2h,d8h': 'd2',
         'd1c8/8/9/c7h,e1v,e7h': 'b8v',
         'd1c9/8/10/b8h,d8h': 'd2',
-        'd1d8/8/8/c7h,d1h,e1v,e7h': 'c8v',
-        'd1d9/10/8/b1h,d1h': 'd8v',
+        'd1c9/8/8/c2v,d1h,d7h,f1h': 'c3h',
+        'd1d8/8/8/c1h,c7h,e1v,e7h': 'b7v',
+        'd1d8/8/8/c2v,d1h,d7h,f1h': 'c8v',
+        'd1d9/8/7/b1v,c2v,d1h,d7h,f1h': 'c3h',
+        'd1d9/8/7/c1v,c7v,d1h,d7h,f1h': 'b6h',
+        'd1d9/8/8/c7v,d2h,d8h,f8h': 'b8v',
         'd1d9/8/9/b8h,d1h,d8h': 'c1',
-        'd1d9/8/9/b8h,d1v,d8h': 'e8v',
-        'd1d9/8/9/b8h,d2h,d8h': 'c1',
+        'd1d9/8/9/d7v,e2h,e7h': 'b6h',
+        'd1d9/9/8/d1h,d7h,f1h': 'c2v',
+        'd1e8/10/8/b1h,d1h': 'e6h',
+        'd1e8/8/7/c1v,c7v,d1h,d7h,f1h': 'e8v',
         'd1e8/8/9/c7h,e1v,e7h': 'g7h',
+        'd1e8/8/9/d7v,e2h,e7h': 'd8h',
+        'd1e8/9/8/d1h,d7h,f1h': 'c1',
+        'd1e9/10/7/b1h,d1h,f1h': 'd8h',
         'd1e9/10/8/c2h,d1h': 'e8v',
         'd1e9/10/9/d1h': 'd8h',
-        'd1e9/8/10/b8h,d8h': 'd2',
-        'd1e9/9/7/c2h,d1h,e8v,f7h': 'd8h',
-        'd1e9/9/8/b1h,d1h,d8h': 'c1',
-        'd1f9/8/8/b1h,d1h,d8h,f7h': 'g7v',
-        'd1f9/9/8/d1h,d8h,f2h': 'f8v',
-        'd2d9/9/8/c2h,e2h,e8v': 'd8h',
+        'd1e9/8/8/c2v,d1h,d7h,f1h': 'c1',
+        'd1e9/8/8/d1h,d7h,e1v,e8h': 'a1h',
+        'd1e9/8/8/d1h,d7v,e2h,e7h': 'a1h',
+        'd1e9/8/9/d2h,d8h,f8h': 'e1',
+        'd1e9/9/7/c1v,d1h,d7h,f1h': 'c7v',
+        'd1e9/9/7/c2h,d1h,d8v,e8v': 'd6h',
+        'd1e9/9/8/b1h,d1h,d8h': 'e1',
+        'd1f9/8/7/c1v,c7v,d1h,d7h,f1h': 'e8h',
+        'd1f9/8/7/c2h,d1h,d7h,e1v,e8h': 'g8h',
+        'd1f9/8/9/d7v,e2h,e7h': 'f8v',
+        'd1f9/9/8/d1h,d7h,f1h': 'c1',
+        'd1f9/9/9/d2h,d8h': 'f8h',
+        'd1g9/8/8/d1h,d7h,e1v,e8h': 'f7h',
+        'd2d9/9/8/c2h,e2h,e8v': 'c8h',
         'd2e9/10/8/c2h,e2h': 'e8v',
+        'd2f8/9/9/d2h,d8h': 'c2',
+        'd2f9/9/8/d2h,d8h,e2v': 'e7h',
         'e1b9/8/10/b8h,d8h': 'd1',
         'e1c8/8/10/c7h,e7h': 'e2',
-        'e1c9/7/9/c7h,d8h,e1v,f2h': 'd1v',
+        'e1c9/7/10/b8h,d8h,f8h': 'e2',
+        'e1c9/7/9/c7h,d1v,d8h,e1v': 'e2',
         'e1c9/8/10/c7h,d8h': 'e2',
         'e1c9/8/9/b8h,d1h,d8h': 'd1',
-        'e1c9/8/9/b8h,d2h,d8h': 'd1',
         'e1c9/9/10/d8h': 'b8h',
+        'e1c9/9/8/d1h,d7h,f1h': 'b7h',
         'e1d8/8/9/c7h,e1v,e7h': 'd1',
+        'e1d8/8/9/d1h,d7h,e7v': 'f1',
         'e1d8/9/10/e7h': 'c7h',
+        'e1d8/9/8/d1h,d7h,f1h': 'd1',
         'e1d9/10/10/': 'd8h',
-        'e1d9/7/8/c7h,d1h,d8h,e1v,f2h': 'd1',
+        'e1d9/7/8/c2v,c8v,d2h,d8h,f8h': 'f1',
+        'e1d9/7/8/c7h,d1v,d3h,d8h,e1v': 'e4v',
+        'e1d9/7/9/b8h,d1h,d8h,f8h': 'c8v',
         'e1d9/7/9/b8h,d1h,d8h,f8v': 'd1',
-        'e1d9/8/10/b8h,d8h': 'd1',
-        'e1d9/8/9/c7h,d8h,e1v': 'f2h',
-        'e1d9/8/9/d1h,d8h,f7h': 'f1',
+        'e1d9/7/9/b8h,d8h,e1h,f8h': 'd1',
+        'e1d9/7/9/d1h,d7h,e7v,e8h': 'f1',
+        'e1d9/8/10/b8h,d8h': 'e2',
+        'e1d9/8/10/d8h,f8h': 'b8h',
+        'e1d9/8/9/c7h,d8h,e1v': 'd1v',
+        'e1d9/8/9/d2h,d8h,f8h': 'c8v',
         'e1d9/9/10/d8h': 'c7h',
+        'e1d9/9/8/d2v,e2h,e7h': 'd8h',
+        'e1d9/9/9/d1h,d7h': 'f1',
         'e1d9/9/9/d1h,d8h': 'b8h',
         'e1e8/10/10/': 'e7h',
         'e1e8/10/8/c2h,d1h': 'd7h',
-        'e1e8/10/8/d1h,f1h': 'd7v',
-        'e1e8/10/9/d1h': 'd7h',
-        'e1e8/7/9/d8v,e1h,e7h,f7v': 'g8h',
+        'e1e8/10/8/d1h,f1h': 'e6h',
+        'e1e8/7/9/d7v,e2h,e7h,f8v': 'd8h',
+        'e1e8/7/9/d8v,e1h,e7h,g7h': 'f7v',
         'e1e8/8/10/c7h,e7h': 'e2',
-        'e1e8/9/8/d1h,d7h,e2h': 'e8v',
-        'e1e8/9/9/e1h,e7h': 'd8v',
+        'e1e8/8/10/e7h,g7h': 'd8v',
+        'e1e8/9/9/d1h,d7h': 'e7v',
+        'e1e8/9/9/e2h,e7h': 'd7v',
         'e1e9/10/10/': 'd8h',
-        'e1e9/10/9/d1h': 'd8h',
+        'e1e9/10/8/d1h,f1h': 'e8h',
+        'e1e9/10/9/d1h': 'd7h',
+        'e1e9/7/10/b8h,d8h,f8h': 'e2',
         'e1e9/7/8/b8h,d1h,d8h,f7h,f8v': 'f1',
-        'e1e9/7/9/c7h,d8h,e1v,f2h': 'd1',
-        'e1e9/7/9/d1h,d8h,f7h,f8h': 'f1',
+        'e1e9/7/8/d1h,d7h,e1v,e7v,e8h': 'd1',
+        'e1e9/7/9/c7h,d1v,d8h,e1v': 'e2',
+        'e1e9/7/9/c8v,d2h,d8h,f8h': 'e2',
         'e1e9/8/10/c7h,d8h': 'e2',
         'e1e9/8/10/d8h,f8h': 'e2',
         'e1e9/8/9/b8h,d1h,d8h': 'f8v',
-        'e1e9/8/9/d1h,d8h,f8h': 'f1',
-        'e1e9/9/10/d8h': 'e2',
+        'e1e9/8/9/d1h,d7h,e7v': 'e8h',
+        'e1e9/8/9/d1h,d7h,e8h': 'f1',
+        'e1e9/8/9/d7v,e2h,e7h': 'd1',
+        'e1e9/8/9/d8h,e1h,f8h': 'b8h',
+        'e1e9/9/10/d8h': 'f8h',
         'e1e9/9/7/b1h,d1h,d8h,f1v': 'f2h',
-        'e1e9/9/8/d1h,d8h,f2h': 'f1',
-        'e1e9/9/9/d1h,d8h': 'f7h',
-        'e1f8/8/9/d8v,e1h,e7h': 'f7v',
-        'e1f8/9/10/e7h': 'e2',
+        'e1e9/9/7/b1h,d1h,e8h,f1h': 'd1',
+        'e1e9/9/7/d2h,d8h,e1h,e2v': 'e8v',
+        'e1e9/9/8/d1h,d7h,f1h': 'd1',
+        'e1e9/9/9/d2h,d8h': 'f8h',
+        'e1f8/7/10/d8v,e7h,g7h': 'h7v',
+        'e1f8/8/9/d7v,e2h,e7h': 'f8v',
+        'e1f8/8/9/e1h,e7h,g7h': 'f1',
+        'e1f8/9/10/e7h': 'g7h',
         'e1f9/7/9/b8h,d1h,d8h,f8v': 'd1',
-        'e1f9/7/9/d8v,e1h,e7h,f7v': 'g8h',
-        'e1f9/8/9/d1h,d8h,f7h': 'f8h',
-        'e1f9/8/9/d1h,d8h,f8h': 'f1',
+        'e1f9/7/9/b8h,d8h,e1h,f8h': 'd1',
+        'e1f9/7/9/d1h,d7h,e7v,e8h': 'g8h',
+        'e1f9/7/9/d1h,d7h,e8h,g8h': 'f1',
+        'e1f9/7/9/d7v,e2h,e7h,f8v': 'c8h',
+        'e1f9/8/10/d8h,f8h': 'e2',
+        'e1f9/8/8/d1h,d7h,e1v,e8h': 'd1',
+        'e1f9/8/9/d1v,d8h,f8h': 'e2',
+        'e1f9/8/9/d2h,d8h,f8h': 'e2',
         'e1f9/9/10/d8h': 'f8h',
-        'e1f9/9/8/d1h,d8h,f1h': 'e7h',
-        'e1f9/9/9/d1h,d8h': 'f8h',
-        'e1g9/7/9/d1h,d8h,f7h,f8h': 'f1',
+        'e1f9/9/8/d2h,d8h,e1h': 'f8v',
+        'e1f9/9/9/d1h,d7h': 'e8h',
+        'e1g8/8/10/e7h,g7h': 'f1',
+        'e1g9/7/8/b1h,d1h,d7h,e8h,g8h': 'h2h',
         'e1g9/8/10/d8h,f8h': 'e2',
-        'e1g9/8/9/d1h,d8h,f8h': 'f1',
+        'e1g9/8/9/d1h,d7h,e8h': 'g8h',
+        'e1h9/7/9/d1h,d7h,e8h,g8h': 'f1',
         'e2b8/8/10/c7h,e7h': 'e3',
-        'e2b9/8/10/c7h,d8h': 'e3',
+        'e2b9/8/10/c7h,d8h': 'd2',
         'e2c8/8/10/c7h,d8h': 'e3',
-        'e2c8/8/9/c7h,e2v,e7h': 'e1',
+        'e2c8/8/9/c7h,e2v,e7h': 'b8v',
+        'e2c9/8/10/b8h,d8h': 'd2',
         'e2c9/8/9/c7h,d2h,d8h': 'f2',
-        'e2d8/8/10/c7h,e7h': 'e1',
+        'e2c9/8/9/d2h,d8h,f8h': 'b8h',
+        'e2d8/8/10/c7h,e7h': 'e3',
         'e2d9/8/10/c7h,d8h': 'e3',
-        'e2d9/8/10/d8h,f8h': 'e3',
-        'e2d9/8/9/d2h,d8h,e7h': 'b8h',
-        'e2d9/9/10/d8h': 'e1',
-        'e2e8/10/8/c2h,e2h': 'e7v',
-        'e2e8/8/9/c7h,e2v,e7h': 'e1',
-        'e2e8/8/9/d2v,e7h,g7h': 'd8v',
-        'e2e8/9/10/e7h': 'e1',
-        'e2e9/10/9/e2h': 'e8h',
-        'e2e9/8/10/d8h,f8h': 'b8h',
-        'e2e9/8/8/d2h,d8h,e1v,e7h': 'd2',
+        'e2d9/8/10/d8h,f8h': 'b8h',
+        'e2d9/8/9/b8h,d8h,e3h': 'e8v',
+        'e2e8/10/8/c2h,e2h': 'd7h',
+        'e2e8/8/9/c7h,d2h,e7h': 'e8v',
+        'e2e9/10/7/d1v,e2h,g2h': 'e8h',
+        'e2e9/10/9/e2h': 'e7h',
+        'e2e9/8/10/b8h,d8h': 'e8v',
+        'e2e9/8/10/d8h,f8h': 'e3',
         'e2e9/8/9/c7h,d2h,d8h': 'f2',
-        'e2e9/8/9/d2v,d8h,f8h': 'b8h',
-        'e2e9/9/8/d1v,e2h,e8h': 'f2',
-        'e2e9/9/9/d2h,d8h': 'e7h',
-        'e2f8/8/10/c7h,e7h': 'g7h',
-        'e2f8/8/8/d2v,e2h,e7h,g7h': 'e1',
-        'e2f8/9/9/d2v,e7h': 'g7h',
+        'e2e9/8/9/d1v,d8h,f8h': 'e3',
+        'e2e9/8/9/d2h,d8h,f8h': 'f2',
+        'e2e9/8/9/d8h,e3h,f8h': 'b8h',
+        'e2e9/9/8/d2h,d8h,e2v': 'e1',
+        'e2e9/9/8/d2v,e2h,e7h': 'e1',
+        'e2f8/8/10/c7h,e7h': 'e3',
         'e2f9/8/10/c7h,d8h': 'f8h',
         'e2f9/8/10/d8h,f8h': 'e3',
-        'e2f9/8/9/d2h,d8h,e7h': 'f8v',
-        'e2f9/8/9/d8h,e2h,f8h': 'd2',
-        'e2f9/9/10/d8h': 'f8h',
-        'e2g8/8/9/d2v,e7h,g7h': 'f2',
-        'e2g8/9/10/e7h': 'e3',
-        'e2g9/8/10/d8h,f8h': 'h7h',
-        'e2g9/8/9/d2v,d8h,f8h': 'e1',
+        'e2f9/8/8/d1v,d8h,e2h,f8h': 'f2',
+        'e2f9/8/9/d2v,d8h,f8h': 'g7h',
+        'e2g9/8/10/d8h,f8h': 'e3',
+        'e2g9/8/9/d1v,d8h,f8h': 'e3',
+        'e2g9/8/9/d2h,d8h,f8h': 'f2',
+        'e2g9/8/9/d2v,d8h,f8h': 'g7h',
         'e2h9/8/10/d8h,f8h': 'e3',
-        'e3f8/9/10/e7h': 'e2',
-        'e3g7/9/10/e7h': 'f6h',
-        'e3g8/9/9/e3h,e7h': 'e2',
-        'e3h8/9/10/e7h': 'h6h',
-        'f1c9/8/8/b8h,d1h,d8h,f2h': 'f2',
-        'f1c9/8/9/d1h,d8h,f7h': 'c6h',
-        'f1d9/8/7/b8h,d1h,d8h,f2h,g2v': 'e1',
-        'f1d9/8/8/d1h,d8h,f1v,f7h': 'b8h',
-        'f1d9/8/9/d1h,d8h,f8h': 'c8v',
-        'f1d9/9/8/d1h,d8h,f2h': 'b8h',
-        'f1e8/10/8/d1h,f1h': 'e7h',
-        'f1e9/10/8/d1h,f1h': 'd8h',
-        'f1e9/8/8/b8h,d1h,d8h,f2h': 'e8v',
-        'f1e9/8/8/d1h,d8h,e2h,f8h': 'g1',
-        'f1e9/8/8/d1h,d8h,f2h,f8h': 'f2',
-        'f1e9/8/9/d1h,d8h,f7h': 'f2',
-        'f1e9/8/9/d1h,d8h,f8h': 'f2',
-        'f1e9/9/7/d1h,d8h,f1h,f2h': 'g1',
-        'f1e9/9/8/d1h,d8h,f1h': 'e1',
-        'f1f9/8/7/d1h,d8h,f1h,f2h,f8h': 'g1',
-        'f1f9/8/8/d1h,d8h,f1h,f7h': 'f8h',
-        'f1f9/8/8/d1h,d8h,f1h,f8h': 'g1',
-        'f1f9/8/9/d1h,d8h,f8h': 'f2',
-        'f1f9/9/8/d1h,d8h,f1h': 'f8h',
-        'f1f9/9/8/d1h,d8h,f2h': 'f8h',
-        'f1g9/8/8/d1h,d8h,e2h,f8h': 'g7h',
-        'f1g9/8/8/d1h,d8h,f2h,f8h': 'h2h',
-        'f1g9/8/9/d1h,d8h,f8h': 'f2',
-        'f1h9/8/9/d1h,d8h,f8h': 'f2',
-        'f2e8/10/9/e2h': 'd7v',
-        'f2e8/9/8/d7v,e2h,g2h': 'e7h',
-        'f2e9/9/7/d1v,e2h,e8h,f2v': 'f1',
-        'g1d9/9/7/d1h,d8h,f1h,f2h': 'c8v',
+        'f1b9/8/9/b7h,d1h,d7h': 'g1h',
+        'f1c8/8/9/b7h,d1h,d7h': 'f2',
+        'f1c8/8/9/d1h,d7h,e7v': 'b7h',
+        'f1c9/8/8/b7h,d1h,d7h,e2h': 'h2h',
+        'f1c9/8/9/d2h,d8h,f8h': 'f2',
+        'f1c9/9/9/d1h,d7h': 'b7h',
+        'f1d8/8/8/d1h,d7h,e2h,e7v': 'c8v',
+        'f1d8/9/9/d1h,d7h': 'f2',
+        'f1d9/8/8/d2h,d8h,e1h,e8v': 'c7h',
+        'f1d9/8/9/b7h,d1h,d7h': 'e6h',
+        'f1d9/8/9/d1h,d7h,e8h': 'c8v',
+        'f1d9/9/8/d1h,d7h,f1h': 'e1',
+        'f1e8/10/8/d1h,f1h': 'd7v',
+        'f1e8/8/9/d1h,d7h,e7v': 'e8h',
+        'f1e8/8/9/e1h,e7h,g7h': 'd8v',
+        'f1e8/9/8/d1h,d7h,f1h': 'e1',
+        'f1e8/9/8/d1h,d8v,f1h': 'e7h',
+        'f1e9/10/8/d1h,f1h': 'd8v',
+        'f1e9/8/8/d1h,d7h,e8h,f1v': 'd2h',
+        'f1e9/9/8/d2h,d8h,e1h': 'e8v',
+        'f1e9/9/9/d1h,d7h': 'e8h',
+        'f1f8/8/10/e7h,g7h': 'f2',
+        'f1f9/8/9/d1h,d7h,e8h': 'f2',
+        'f1g8/8/9/e1h,e7h,g7h': 'g1',
+        'f1g8/8/9/e1v,e7h,g7h': 'g1',
+        'f1h8/8/10/e7h,g7h': 'f2',
+        'f2c8/9/9/d1h,d7h': 'c6h',
+        'f2e8/9/9/d1h,d7h': 'e7v',
+        'f2e9/10/8/e2h,g2h': 'e8h',
+        'f2e9/9/7/d2v,e2h,e7h,f1v': 'f1',
+        'f2f9/9/8/e2h,e8h,g2h': 'e2',
         'g1e8/10/8/d1h,f1h': 'd7v',
-        'g1f9/9/7/d1h,d8h,f1h,f2h': 'e7h',
-        'g1f9/9/8/d1h,d8h,f1h': 'e7h',
-        'g2e7/10/9/e2h': 'e6h'
+        'g1e9/9/7/d2h,d8h,e1h,g1h': 'b8h',
+        'g2f9/10/8/e2h,g2h': 'e8v'
         /*BOOK_DATA_END*/});
       const OPENING_BOOK_MAX_TURN = 12;
       const BOOK_COLS = 'abcdefghi';
@@ -4275,6 +4327,7 @@
       let onlineSeat = 0;
       let onlinePeerLost = false;
       let onlinePath = ''; // 'direct' | 'relay'
+      let onlineUnstable = false; // 일시적 끊김(WebRTC 자동 복구 시도 중)
       let boardFlipped = false;
 
       // 비동기 작업 제어
@@ -4363,6 +4416,7 @@
       const onlineAnswerInput = document.getElementById('online-answer-input');
       const onlineJoinInput = document.getElementById('online-join-input');
       const onlineAnswerText = document.getElementById('online-answer-text');
+      const btnOnlineLocal = document.getElementById('btn-online-local');
       const DEPLOY_URL = 'https://yang888271-hub.github.io/quoridor/';
 
       function isOnlineMode() {
@@ -4392,6 +4446,8 @@
 
       function isPlayerHuman(state, pIdx) {
         if (gameConfig.modeKey === '2p-local') return true;
+        // 온라인: 연결된 상태에서 내 진영 차례일 때만 조작 가능 (끊긴 동안은 착수 금지 → 재접속 후 이어 두기)
+        if (gameConfig.modeKey === '2p-online') return pIdx === gameConfig.humanPlayer && Online.isConnected();
         return pIdx === gameConfig.humanPlayer;
       }
 
@@ -5067,8 +5123,15 @@
         if (isOnlineMode()) {
           if (!Online.isConnected()) {
             feedbackMsg.textContent = onlinePeerLost
-              ? '상대와의 연결이 끊겼습니다 — [온라인] 버튼으로 다시 연결하거나 다른 모드로 새 게임을 시작하세요'
+              ? (getResumableOnlineGame()
+                ? '연결 끊김 — [온라인]에서 아무나 다시 초대/참가하면 이 대국을 이어서 둡니다'
+                : '상대와의 연결이 끊겼습니다 — [온라인]으로 다시 연결하거나 다른 모드로 새 게임을 시작하세요')
               : '온라인 연결 대기 중 — [온라인] 버튼에서 초대/참가를 진행하세요';
+            feedbackMsg.className = 'feedback-msg error';
+            return;
+          }
+          if (onlineUnstable) {
+            feedbackMsg.textContent = '연결이 불안정합니다 — 자동으로 다시 연결하는 중…';
             feedbackMsg.className = 'feedback-msg error';
             return;
           }
@@ -5442,10 +5505,18 @@
           showOnlineStep(null);
         } else if (step) {
           showOnlineStep(step);
-        } else if (!Online.getRole()) {
-          setOnlineStatus(Online.isSupported() ? '연결되지 않음' : '이 브라우저는 온라인 대국(WebRTC)을 지원하지 않습니다.', Online.isSupported() ? '' : 'err');
+        } else if (!Online.getRole() || onlinePeerLost) {
+          const resumable = getResumableOnlineGame();
+          if (!Online.isSupported()) {
+            setOnlineStatus('이 브라우저는 온라인 대국(WebRTC)을 지원하지 않습니다.', 'err');
+          } else if (resumable) {
+            setOnlineStatus('끊긴 온라인 대국(' + resumable.moves.length + '수 진행)이 있습니다. 아무나 [방 만들기]로 다시 초대하면 이어서 둡니다.', '');
+          } else {
+            setOnlineStatus('연결되지 않음', '');
+          }
           showOnlineStep('choose');
         }
+        btnOnlineLocal.style.display = (!Online.isConnected() && getResumableOnlineGame()) ? '' : 'none';
         onlineModal.classList.add('open');
       }
 
@@ -5591,7 +5662,24 @@
       }
 
       // 온라인 새 대국 (양쪽 모두 같은 firstPlayer로 동일한 초기 국면 생성)
-      function startOnlineGame(firstPlayer, notifyPeer) {
+      function newOnlineGameId() {
+        return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      }
+
+      // 현재 기기에 남아 있는 "이어 둘 수 있는" 온라인 대국 정보 (끝난 대국은 제외)
+      function getResumableOnlineGame() {
+        if (gameConfig.modeKey !== '2p-online' || !gameConfig.onlineGameId) return null;
+        const top = stateStack[stateStack.length - 1];
+        if (!top || top.winner !== null) return null;
+        return {
+          id: gameConfig.onlineGameId,
+          seat: gameConfig.humanPlayer,
+          first: gameConfig.actualFirst,
+          moves: top.history.map(function (h) { return h.notation; })
+        };
+      }
+
+      function resetTransientUiForOnline() {
         stopReplayAuto();
         isReplayMode = false;
         analysisReport = null;
@@ -5604,62 +5692,89 @@
         hoverWall = null;
         pendingTouchWall = null;
         onlinePeerLost = false;
+        onlineUnstable = false;
         winModal.classList.remove('open');
         closeMobileDrawer();
+      }
 
+      // 온라인 대국 국면 구성 (새 대국: moves = [], 이어 두기: 기존 기보)
+      function loadOnlineGame(gameId, seat, firstPlayer, moves, keepRecordedFlag) {
+        let cur = Engine.createInitialState({
+          mode: 2,
+          firstPlayer: firstPlayer,
+          playerNames: namesFor('2p-online', seat)
+        });
+        const rebuilt = [cur];
+        for (let i = 0; i < moves.length; i++) {
+          cur = Engine.applyMove(cur, moves[i]); // 불법이면 예외 → 호출 측에서 처리
+          rebuilt.push(cur);
+        }
+        resetTransientUiForOnline();
+        onlineSeat = seat;
         gameConfig = {
           modeKey: '2p-online',
           difficulty: selectDiff.value,
           firstOption: selectFirst.value,
-          humanPlayer: onlineSeat,
+          humanPlayer: seat,
           actualFirst: firstPlayer,
-          recordedFinish: false
+          recordedFinish: !!keepRecordedFlag,
+          onlineGameId: gameId
         };
         selectMode.value = '2p-online';
-        setBoardFlipped(onlineSeat === 1);
-
-        const initSt = Engine.createInitialState({
-          mode: 2,
-          firstPlayer: firstPlayer,
-          playerNames: namesFor('2p-online', onlineSeat)
-        });
-        stateStack = [initSt];
-        stackIndex = 0;
-        renderedWallCount = 0;
-
-        if (notifyPeer) Online.send({ t: 'new', first: firstPlayer });
-
-        rebuildGoalMarkersAndPawns(initSt, true);
+        setBoardFlipped(seat === 1);
+        stateStack = rebuilt;
+        stackIndex = rebuilt.length - 1;
+        renderedWallCount = cur.walls.length;
+        rebuildGoalMarkersAndPawns(cur, true);
         saveActiveGameToStorage();
+        renderPanel();
+        renderDynamicBoard(false);
+        if (cur.winner !== null) handleGameFinished(cur);
+      }
+
+      // 새 온라인 대국 (재대국 포함): 진영은 그대로 유지, 상대에게 새 대국 ID 전달
+      function startOnlineGame(firstPlayer, notifyPeer, gameId) {
+        const id = gameId || newOnlineGameId();
+        loadOnlineGame(id, onlineSeat, firstPlayer, [], false);
+        if (notifyPeer) Online.send({ t: 'new', first: firstPlayer, id: id, senderSeat: onlineSeat });
+      }
+
+      // 끊긴 온라인 대국을 같은 국면의 로컬 2인 대국으로 전환
+      function continueOnlineGameLocally() {
+        const top = stateStack[stateStack.length - 1];
+        const moves = top.history.map(function (h) { return h.notation; });
+        let cur = Engine.createInitialState({ mode: 2, firstPlayer: gameConfig.actualFirst, playerNames: namesFor('2p-local') });
+        const rebuilt = [cur];
+        for (let i = 0; i < moves.length; i++) {
+          cur = Engine.applyMove(cur, moves[i]);
+          rebuilt.push(cur);
+        }
+        if (Online.getRole()) Online.close(true);
+        resetTransientUiForOnline();
+        gameConfig = {
+          modeKey: '2p-local',
+          difficulty: selectDiff.value,
+          firstOption: selectFirst.value,
+          humanPlayer: 0,
+          actualFirst: gameConfig.actualFirst,
+          recordedFinish: gameConfig.recordedFinish
+        };
+        selectMode.value = '2p-local';
+        setBoardFlipped(false);
+        stateStack = rebuilt;
+        stackIndex = rebuilt.length - 1;
+        renderedWallCount = cur.walls.length;
+        rebuildGoalMarkersAndPawns(cur, true);
+        saveActiveGameToStorage();
+        onlineModal.classList.remove('open');
         renderPanel();
         renderDynamicBoard(false);
       }
 
-      // 방장이 기준 기보를 보내 양쪽 국면을 강제로 일치시킴
+      // 진영 0(P0) 쪽 기보를 기준으로 국면을 강제로 일치시킴
       function applyOnlineSync(first, moves) {
         try {
-          let cur = Engine.createInitialState({
-            mode: 2,
-            firstPlayer: first,
-            playerNames: namesFor('2p-online', onlineSeat)
-          });
-          const rebuilt = [cur];
-          for (let i = 0; i < moves.length; i++) {
-            cur = Engine.applyMove(cur, moves[i]);
-            rebuilt.push(cur);
-          }
-          if (isReplayMode) exitReplay();
-          gameConfig.modeKey = '2p-online';
-          gameConfig.actualFirst = first;
-          gameConfig.humanPlayer = onlineSeat;
-          stateStack = rebuilt;
-          stackIndex = rebuilt.length - 1;
-          renderedWallCount = cur.walls.length;
-          rebuildGoalMarkersAndPawns(cur, true);
-          saveActiveGameToStorage();
-          renderPanel();
-          renderDynamicBoard(false);
-          if (cur.winner !== null) handleGameFinished(cur);
+          loadOnlineGame(gameConfig.onlineGameId || newOnlineGameId(), onlineSeat, first, moves, gameConfig.recordedFinish);
         } catch (e) {}
       }
 
@@ -5699,12 +5814,68 @@
         }
       }
 
+      function isValidResumeInfo(g) {
+        return !!(g && typeof g.id === 'string' && (g.seat === 0 || g.seat === 1) &&
+          (g.first === 0 || g.first === 1) && Array.isArray(g.moves));
+      }
+
+      function isMovePrefix(shortList, longList) {
+        if (shortList.length > longList.length) return false;
+        for (let i = 0; i < shortList.length; i++) {
+          if (shortList[i] !== longList[i]) return false;
+        }
+        return true;
+      }
+
+      // 방장(WebRTC offer 쪽)이 양쪽 정보를 보고 "이어 두기 / 새 대국"을 결정해 참가자에게 통보
+      //  ① 같은 대국 ID를 둘 다 가짐 → 더 긴 기보로 이어 둠 (어긋나면 방장 기보)
+      //  ② 한쪽만 진행 중 대국을 가짐 → 그 대국을 이어 둠 (그쪽 진영 유지)
+      //  ③ 둘 다 없음 → 새 대국 (방장 = 진영 0)
+      let pendingHelloTimer = null;
+      let helloResolved = false;
+
+      function hostDecideSession(guestGame) {
+        if (helloResolved) return;
+        helloResolved = true;
+        clearTimeout(pendingHelloTimer);
+        const mine = getResumableOnlineGame();
+        const theirs = isValidResumeInfo(guestGame) ? guestGame : null;
+        let plan = null;
+
+        if (mine && theirs && mine.id === theirs.id) {
+          const longer = theirs.moves.length > mine.moves.length && isMovePrefix(mine.moves, theirs.moves) ? theirs : mine;
+          plan = { id: mine.id, hostSeat: mine.seat, first: mine.first, moves: longer.moves };
+        } else if (mine) {
+          plan = { id: mine.id, hostSeat: mine.seat, first: mine.first, moves: mine.moves };
+        } else if (theirs) {
+          plan = { id: theirs.id, hostSeat: 1 - theirs.seat, first: theirs.first, moves: theirs.moves };
+        }
+
+        if (plan) {
+          try {
+            loadOnlineGame(plan.id, plan.hostSeat, plan.first, plan.moves, false);
+            Online.send({ t: 'resume', id: plan.id, hostSeat: plan.hostSeat, first: plan.first, moves: plan.moves });
+            setOnlineStatus('재접속 성공! ' + plan.moves.length + '수까지 진행된 대국을 이어서 둡니다.', 'ok');
+            return;
+          } catch (e) {
+            // 기보 재생 실패 시 새 대국으로
+          }
+        }
+        onlineSeat = 0;
+        const fo = selectFirst.value;
+        const first = fo === 'ai' ? 1 : fo === 'random' ? Math.floor(Math.random() * 2) : 0;
+        const id = newOnlineGameId();
+        loadOnlineGame(id, 0, first, [], false);
+        Online.send({ t: 'new', first: first, id: id, hostSeat: 0 });
+      }
+
       function bindOnlineTransport() {
         Online.on({
           open: function (role) {
-            onlineSeat = role === 'host' ? 0 : 1;
             onlinePeerLost = false;
-            setOnlineStatus('연결 성공! 대국을 시작합니다.', 'ok');
+            onlineUnstable = false;
+            helloResolved = false;
+            setOnlineStatus('연결 성공! 대국 정보를 맞추는 중…', 'ok');
             setTimeout(function () {
               Online.getConnectionPath().then(function (path) {
                 if (!path || !Online.isConnected()) return;
@@ -5713,19 +5884,32 @@
               });
             }, 400);
             showOnlineStep(null);
-            setTimeout(function () { onlineModal.classList.remove('open'); }, 700);
+            setTimeout(function () { onlineModal.classList.remove('open'); }, 900);
             if (role === 'host') {
-              Online.send({ t: 'hello', v: 1 });
-              const fo = selectFirst.value;
-              const first = fo === 'ai' ? 1 : fo === 'random' ? Math.floor(Math.random() * 2) : 0;
-              startOnlineGame(first, true);
+              // 참가자 hello(진행 중 대국 정보)를 잠시 기다린 뒤 결정 (구버전 참가자는 hello가 없으므로 시간 초과 시 진행)
+              clearTimeout(pendingHelloTimer);
+              pendingHelloTimer = setTimeout(function () { hostDecideSession(null); }, 2500);
             } else {
+              Online.send({ t: 'hello', v: 2, game: getResumableOnlineGame() });
               renderPanel();
             }
           },
           message: function (msg) {
-            if (msg.t === 'new' && (msg.first === 0 || msg.first === 1)) {
-              startOnlineGame(msg.first, false);
+            if (msg.t === 'hello' && Online.getRole() === 'host') {
+              hostDecideSession(msg.game || null);
+            } else if (msg.t === 'resume' && (msg.hostSeat === 0 || msg.hostSeat === 1) &&
+              (msg.first === 0 || msg.first === 1) && Array.isArray(msg.moves) && typeof msg.id === 'string') {
+              try {
+                loadOnlineGame(msg.id, 1 - msg.hostSeat, msg.first, msg.moves, false);
+                setOnlineStatus('재접속 성공! ' + msg.moves.length + '수까지 진행된 대국을 이어서 둡니다.', 'ok');
+              } catch (e) {
+                Online.send({ t: 'syncReq' });
+              }
+            } else if (msg.t === 'new' && (msg.first === 0 || msg.first === 1)) {
+              // 첫 연결: hostSeat로 진영 결정 / 재대국: 보낸 쪽의 반대 진영 유지
+              if (msg.hostSeat === 0 || msg.hostSeat === 1) onlineSeat = 1 - msg.hostSeat;
+              else if (msg.senderSeat === 0 || msg.senderSeat === 1) onlineSeat = 1 - msg.senderSeat;
+              startOnlineGame(msg.first, false, typeof msg.id === 'string' ? msg.id : null);
             } else if (msg.t === 'mv') {
               handleRemoteMove(msg);
             } else if (msg.t === 'syncReq' && onlineSeat === 0) {
@@ -5738,15 +5922,26 @@
               renderPanel();
             }
           },
+          state: function (st) {
+            // 일시적 끊김(disconnected)은 WebRTC가 스스로 복구를 시도하므로 경고만 표시
+            const was = onlineUnstable;
+            onlineUnstable = st === 'disconnected';
+            if (was !== onlineUnstable) renderPanel();
+          },
           close: function (reason) {
             if (reason === 'local') return;
+            clearTimeout(pendingHelloTimer);
             onlinePeerLost = true;
+            onlineUnstable = false;
             onlinePath = '';
+            const resumable = getResumableOnlineGame();
             setOnlineStatus(reason === 'failed'
               ? (Online.isTurnConfigured()
                 ? '연결 실패 — 중계 서버로도 연결하지 못했습니다. 아래 [중계(TURN) 서버 설정]에서 [중계 연결 테스트]를 눌러 확인해 보세요.'
                 : '연결 실패 — 모바일 데이터(LTE/5G)·회사망은 직접 연결이 막힐 수 있습니다. 같은 Wi-Fi에서 다시 시도하거나 아래 [중계(TURN) 서버 설정]을 추가하세요.')
-              : '상대와의 연결이 끊겼습니다.', 'err');
+              : (resumable
+                ? '상대와의 연결이 끊겼습니다. 아무나 [방 만들기]로 다시 초대하면 이 대국(' + resumable.moves.length + '수)을 이어서 둡니다.'
+                : '상대와의 연결이 끊겼습니다.'), 'err');
             showOnlineStep('choose');
             renderPanel();
           }
@@ -6112,13 +6307,17 @@
           if (!data || !data.gameConfig || !Array.isArray(data.allNotations)) return false;
 
           const cfg = data.gameConfig;
-          // 온라인 대국은 새로고침 시 P2P 연결이 사라지므로 같은 국면을 로컬 2인 대국으로 이어서 복원
-          if (cfg.modeKey === '2p-online') {
-            cfg.modeKey = '2p-local';
-            cfg.humanPlayer = 0;
+          // 온라인 대국은 새로고침해도 "끊긴 온라인 대국"으로 복원 → [온라인]에서 다시 연결하면 이어서 둠
+          const isOnlineRestore = cfg.modeKey === '2p-online';
+          if (isOnlineRestore) {
+            if (cfg.humanPlayer !== 0 && cfg.humanPlayer !== 1) cfg.humanPlayer = 0;
+            if (!cfg.onlineGameId) cfg.onlineGameId = newOnlineGameId();
+            onlineSeat = cfg.humanPlayer;
+            onlinePeerLost = true;
+            setBoardFlipped(onlineSeat === 1);
           }
           const modeNum = cfg.modeKey === '4p-ai' ? 4 : 2;
-          const names = namesFor(cfg.modeKey);
+          const names = isOnlineRestore ? namesFor('2p-online', cfg.humanPlayer) : namesFor(cfg.modeKey);
 
           let cur = Engine.createInitialState({
             mode: modeNum,
@@ -6739,6 +6938,7 @@
           renderPanel();
         });
         document.getElementById('btn-online-close').addEventListener('click', closeOnlineModal);
+        btnOnlineLocal.addEventListener('click', continueOnlineGameLocally);
         document.getElementById('btn-turn-save').addEventListener('click', saveTurnForm);
         document.getElementById('btn-turn-test').addEventListener('click', runTurnTest);
         document.getElementById('btn-turn-reset').addEventListener('click', function () {
@@ -7697,6 +7897,30 @@
           results.push({
             category: '오프닝 북',
             name: '오프닝 북 전 항목 적중 · 합법성 · 상하/좌우 대칭 변환 검증',
+            detail: err && err.message ? err.message : String(err),
+            status: 'FAIL'
+          });
+        }
+
+        // 반복 국면 회피 회귀 테스트: f1 e8 e1 다음 e9는 출발 국면을 그대로 되풀이하는 수
+        // (과거 반복 페널티 부호 버그로 AI가 e9를 골라 e1↔f1 / e8↔e9 왕복 무승부 루프에 빠졌음)
+        try {
+          let st = Engine.createInitialState({ mode: 2, firstPlayer: 0 });
+          ['f1', 'e8', 'e1'].forEach(function (n) { st = Engine.applyMove(st, n); });
+          const picks = [30, 120].map(function (ms) {
+            return AIManager.chooseMoveSync(st, { difficulty: 'hard', timeLimitMs: ms, maxDepth: 16, useBook: false, deterministic: true }).notation;
+          });
+          assertCondition(picks.indexOf('e9') < 0, '반복 국면을 만드는 후퇴 수 e9 선택: ' + picks.join(', '));
+          results.push({
+            category: 'AI 반복 회피',
+            name: '같은 국면을 되풀이하는 왕복 수를 고르지 않음',
+            detail: 'f1 e8 e1 국면에서 AI 선택 ' + picks.join(' / ') + ' (반복 수 e9 회피)',
+            status: 'PASS'
+          });
+        } catch (err) {
+          results.push({
+            category: 'AI 반복 회피',
+            name: '같은 국면을 되풀이하는 왕복 수를 고르지 않음',
             detail: err && err.message ? err.message : String(err),
             status: 'FAIL'
           });

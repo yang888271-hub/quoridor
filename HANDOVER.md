@@ -20,22 +20,26 @@
 | `cfc02db` | 온라인 대국 **TURN 중계 서버 지원** (Metered/직접 입력, 중계 테스트, 연결 경로 표시) → 6.5절 |
 | `610b48b` | 인수인계서 갱신: 현재 상태 요약(0장), 검증 현황, `tools/`·E2E 테스트 안내 |
 | `7bc814b` | **도움말 창에 온라인 대국 사용법**(6번 항목) 추가, 코드 지도 라인 번호 갱신 |
+| (이번 커밋) | **끊긴 뒤 재접속**(대국 ID로 이어 두기, 새로고침 후 복원, 로컬 2인으로 이어 두기) → 6.5절 · **AI 반복 페널티 부호 버그 수정** + 오프닝 북 195국면 재생성 + `tools/ai_match.mjs` → 5.3·5.4절 |
 
 ### 0.2 검증 현황
 | 항목 | 상태 | 방법 |
 | :--- | :--- | :--- |
-| 규칙·AI 자가진단 12개 스위트 | ✅ 전부 통과 | 7.1절 Node 헤드리스 명령 |
-| 오프닝 북 148국면 × 4시점 | ✅ 통과 | 자가진단 `오프닝 북` 스위트 |
-| 온라인 대국 (직접 P2P) | ✅ 13/13 통과 | `tools/e2e_online_test.mjs` (헤드리스 Chrome 2탭) |
+| 규칙·AI 자가진단 13개 스위트 (AI 반복 회피 추가) | ✅ 전부 통과 | 7.1절 Node 헤드리스 명령 |
+| 오프닝 북 195국면 × 4시점 | ✅ 통과 | 자가진단 `오프닝 북` 스위트 |
+| 온라인 대국 (직접 P2P) + 재접속 시나리오 | ✅ 25/25 통과 | `tools/e2e_online_test.mjs` (헤드리스 Chrome 2탭) |
 | TURN 설정 전달·입력 검증·Metered 호출 | ✅ 확인 | 헤드리스 Chrome (가짜 키 → HTTP 401 응답 확인) |
 | **TURN 서버를 실제로 경유한 연결** | ⚠️ 미검증 | Metered 키 확보 후 `중계 연결 테스트` 버튼으로 확인 필요 |
 | **서로 다른 실제 기기(아이폰 ↔ 맥 등) 간 온라인 대국** | ⚠️ 미검증 | 같은 Wi-Fi에서 먼저 시험 권장 |
 | 도움말 6번(온라인 대국 사용법) 표시 | ✅ 확인 | 미리보기 브라우저에서 도움말 창 열어 확인 |
+| AI 반복 부호 수정 효과 | ✅ 측정 | `tools/ai_match.mjs`: AI끼리 무승부 27% → 0% (5.4절) |
 
 ### 0.3 남은 작업 (우선순위 순)
 1. **Metered 무료 계정 생성 → 앱 이름·API 키를 `TURN_DEFAULT`에 입력** (6.5절). 대시보드에서 허용 도메인을 `yang888271-hub.github.io`로 제한.
 2. 실제 기기 두 대로 온라인 대국 확인 (같은 Wi-Fi → LTE ↔ Wi-Fi 순서).
-3. ~~도움말 모달에 온라인 대국 사용법 추가~~ → 완료 (`#help-modal` 6번 항목: 초대·참가·연결 절차, 진영/선공, 재대국, 제한 기능, 연결 안 될 때, 새로고침 주의).
+3. ~~도움말 모달에 온라인 대국 사용법 추가~~ → 완료.
+4. ~~끊긴 뒤 재접속~~ → 완료 (6.5절 "끊긴 뒤 재접속"). 실제 기기에서 Wi-Fi 끊김 → 재초대 흐름 확인 권장.
+5. AI 추가 강화는 평가 함수·벽 후보 생성 쪽을 `tools/ai_match.mjs`로 측정하며 진행 (5.4절 시사점).
 
 ---
 
@@ -82,13 +86,13 @@ flowchart LR
 | `L1 ~ L1316` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
 | `L1318 ~ L1677` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말 — 도움말 6번에 온라인 대국 사용법), SelfTest 테이블 |
 | `L1681 ~ L2324` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
-| `L2327 ~ L4084` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
-| `L4086 ~ L4226` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
-| `L4228 ~ L6841` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
-| `L6843 ~ L7215` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), **TURN 설정·Metered 자격 증명 조회·중계 테스트**, 연결 경로 판별, 연결 상태 이벤트 |
-| `L7217 ~ L7387` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
-| `L7389 ~ L7946` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
-| `L7949 ~ L7972` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+| `L2327 ~ L4135` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L4137 ~ L4277` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L4279 ~ L7040` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전·**끊긴 뒤 재접속/이어 두기**), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L7042 ~ L7414` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), **TURN 설정·Metered 자격 증명 조회·중계 테스트**, 연결 경로 판별, 연결 상태 이벤트 |
+| `L7416 ~ L7586` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L7588 ~ L8170` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, AI 반복 회피, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L8173 ~ L8196` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
 
 ---
 
@@ -143,7 +147,7 @@ flowchart LR
 
 ## 5. AI 엔진 핵심 원리 및 튜닝 가이드
 
-AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_WEIGHTS`, `L2331` 부근)의 상수만 수정하면 됩니다.
+AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_WEIGHTS`, `L2333` 부근)의 상수만 수정하면 됩니다.
 
 ### 5.1 주요 튜닝 상수 (`EVAL_WEIGHTS` & `WALL_CURVE` & `DIFFICULTY_LIMITS`)
 - `PATH_DIFF_W1` (`110`): `(상대 최단거리 - 내 최단거리)` 1칸당 점수.
@@ -159,22 +163,41 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 ### 5.2 오프닝 북 (`OPENING_BOOK`, 2인 전용)
 - `chooseMove2P` 맨 앞의 `probeOpeningBook()`이 먼저 조회하며, 적중하면 탐색 없이 **0ms**로 응답합니다 (결과 객체에 `book: true`, 힌트에는 `· 정석` 표시).
 - **보통 · 어려움 · 힌트**에서만 사용합니다. `쉬움`(의도적 실수 유지)과 사후 수 분석(`analyzeGame`, `useBook: false`)에서는 사용하지 않습니다.
-- 데이터(`OPENING_BOOK`, `L3289` 부근의 `/*BOOK_DATA_BEGIN*/ … /*BOOK_DATA_END*/` 마커 사이, 현재 148개 국면)는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
+- 데이터(`OPENING_BOOK`, `L3294` 부근의 `/*BOOK_DATA_BEGIN*/ … /*BOOK_DATA_END*/` 마커 사이, 현재 195개 국면 — 2026-12-05 반복 부호 수정 엔진으로 재생성)는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
 - **키는 기보 순서가 아니라 국면**입니다: `"<내 말><상대 말>/<내 벽 수>/<상대 벽 수>/<정렬된 벽 목록>"`. 차례인 쪽이 항상 `e1 → 9행` 방향이 되도록 상하 반전하고, 좌우 대칭(a↔i) 국면은 미러링 조회하므로 수순이 달라도(전이) 같은 국면이면 적중합니다.
 - 북에서 꺼낸 수도 `Engine.applyMove`로 합법성을 재검증하며, 불법이면 일반 탐색으로 폴백합니다. 한 키에 `[['e2', 3], ['d8h', 1]]`처럼 가중치 후보 목록을 넣으면 무작위 변화도 줄 수 있습니다(`deterministic` 옵션이면 첫 후보).
 - **AI 평가 함수(`EVAL_WEIGHTS` 등)를 바꿨다면 북도 다시 생성**해야 성향이 일치합니다:
   ```zsh
   cd "/Users/yang-eunseog/Downloads/쿼리도"
-  /opt/homebrew/bin/node tools/build_opening_book.js index.html /tmp/book.json 6000 5   # 워커 5개 기준 약 3~5분
+  nice -n 19 /opt/homebrew/bin/node tools/build_opening_book.js index.html /tmp/book.json 6000 2   # 팬 소음 방지: 최저 우선순위 · 워커 2개 ≈ 10분 (워커 5개면 3~5분이지만 팬이 돎)
   /opt/homebrew/bin/node tools/inject_opening_book.js index.html /tmp/book.json          # BOOK_DATA 마커 사이 교체
   ```
   (`tools/` 스크립트는 오프라인 도구일 뿐이며 `index.html` 실행에는 필요 없습니다.)
 
 ### 5.3 AI 수정 시 주의사항
 1. **반복 판정(`isPositionRepeated`)**: 단순 칸 좌표만 비교하면 상대가 새로 벽을 막아 되돌아 우회해야 할 때도 반복 페널티를 받아 이상한 벽을 버리게 됩니다. 현재처럼 **벽 상태를 포함한 전체 Zobrist 해시(`sHashHi`, `sHashLo`)** 일치 여부로만 판정해야 합니다.
+   - **부호 주의 (2026-12-05 수정)**: `negamax` 안의 반복 판정은 "반복을 만든 수"를 받은 쪽(현재 차례) 시점이므로 **`+REPETITION_PENALTY`를 반환**해야 부모(반복을 만든 쪽)가 부호 반전 후 `-350`을 받습니다. 과거에는 `-`를 반환해 반복을 만든 쪽이 오히려 +350 보너스를 받았고, 그 결과 AI끼리 출발선에서 `e1↔f1`, `e8↔e9`를 220수 동안 왕복하는 무승부 루프(약 27%)가 생겼습니다. 자가진단 `AI 반복 회피` 스위트가 이 회귀를 잡습니다.
 2. **PVS 루트 재정렬**: `chooseMove2P` 루트 루프에서 Null-Window(`-alpha-1, -alpha`) 탐색이 fail-low된 수의 반환값은 정확한 점수가 아닌 상한값이므로, `isExact === true`로 재탐색을 통과한 수만 최선수로 승격시켜야 합니다.
 
 ---
+
+### 5.4 AI 대전 측정 장치 (`tools/ai_match.mjs`) 와 측정 기록
+- AI를 바꿨다면 감으로 판단하지 말고 **기존(커밋된) 엔진과 맞붙여** 확인합니다. 같은 초반 국면을 흑백 바꿔 한 쌍으로 두고 승률·Elo 차이(95% 신뢰구간)를 냅니다. 오프닝 북은 끄고(`useBook:false`) 순수 탐색·평가만 비교합니다.
+  ```zsh
+  cd "/Users/yang-eunseog/Downloads/쿼리도"
+  git show HEAD:index.html > /tmp/base.html
+  nice -n 19 /opt/homebrew/bin/node tools/ai_match.mjs /tmp/base.html index.html 100 200 2   # 100판 · 수당 200ms · 워커 2개 ≈ 7분
+  SEED=777 nice -n 19 /opt/homebrew/bin/node tools/ai_match.mjs /tmp/base.html index.html 100 200 2   # 다른 초반 국면 세트
+  ```
+- **팬 소음 주의**: 워커를 8개 이상 쓰면 맥 팬이 크게 돕니다. `nice -n 19` + 워커 2개를 기본으로 하세요. 100판의 95% 신뢰구간이 ±70 Elo 정도로 넓으므로, 작은 개선은 시드를 바꿔 200판 이상으로 판단합니다.
+- **2026-12-05 측정 기록** (수당 200ms, 기준 = 반복 부호 수정본):
+  | 시도 | 결과 | 판정 |
+  | :--- | :--- | :--- |
+  | 반복 페널티 부호 수정 (vs 수정 전) | 60판 30승 30패, **무승부 27% → 0%**, 평균 107수 → 67수 | ✅ 채택 (실전 왕복 루프 제거) |
+  | LMR (뒤쪽 벽 수 감축 탐색) | 200판 98승 102패 (49%) | ❌ 효과 없음 → 코드 제거 |
+  | LMR + 경주 연장 탐색 (골 2칸 이내 1수 연장) | 100판 42승 58패 (-56 Elo) | ❌ 손해 → 코드 제거 |
+  | `TURN_BONUS` 48 → 110 | 100판 52승 48패 (+14 Elo, 유의하지 않음) | ❌ 보류 |
+- 시사점: 이 엔진은 벽 후보를 이미 강하게 가지치기해(내부 노드 11~13개) 탐색 가속 기법의 여지가 작습니다. 다음 개선은 **평가 함수**(벽 잔량에 따른 경주 판정, 상대 경로 폭 등)나 **벽 후보 생성**(내부 노드 방어벽) 쪽이 유망합니다.
 
 ## 6. 데스크톱 vs 아이폰(모바일) 입력 · 레이아웃 구조
 
@@ -203,14 +226,24 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 ### 구현 메모
 - 시그널링 서버가 없으므로 **non-trickle ICE**(후보 수집 완료 또는 3.5초 후 SDP 일괄 전달)를 사용합니다. 코드 = `'Q1z' + base64url(deflate-raw(JSON{t,s}))` (압축 미지원 브라우저는 `'Q1p'` 평문).
 - 초대 코드는 URL **해시(`#join=`)** 에 실어 서버 로그에 남지 않으며, 열자마자 `history.replaceState`로 주소창에서 지웁니다.
-- DataChannel 메시지(JSON): `hello`, `new {first}`, `mv {i, n}`(i = 직전 기보 길이), `syncReq`, `sync {first, moves}`, `bye`. 기보 길이가 어긋나거나 불법 수면 **방장 기보를 기준으로 강제 동기화**합니다.
-- 새로고침 시 P2P 연결은 사라지므로 진행 중 온라인 대국은 **같은 국면의 2인 로컬 대국으로 복원**됩니다.
+- DataChannel 메시지(JSON): `hello {v:2, game}`, `resume {id, hostSeat, first, moves}`, `new {first, id, hostSeat|senderSeat}`, `mv {i, n}`(i = 직전 기보 길이), `syncReq`, `sync {first, moves}`, `bye`. 기보 길이가 어긋나거나 불법 수면 **진영 0(P0) 쪽 기보를 기준으로 강제 동기화**합니다.
+
+### 끊긴 뒤 재접속 (이어 두기)
+- 서버가 없으므로 끊긴 뒤에는 초대/응답 코드를 **한 번 더 교환**해야 합니다(자동 재연결 불가). 대신 다시 연결되면 **같은 판을 진영·기보 그대로 이어 둡니다.**
+- **진영(seat)은 WebRTC 역할과 분리**되어 있습니다. 대국마다 `gameConfig.onlineGameId`(고유 ID)와 `humanPlayer`(내 진영)를 `localStorage`에 저장합니다.
+- 연결 직후 참가자가 `hello {game: 진행 중 대국 정보 | null}`을 보내면, 방장이 `hostDecideSession()`에서 결정해 `resume` 또는 `new`로 통보합니다(참가자 hello가 2.5초 안에 없으면 정보 없음으로 간주).
+  1. 둘 다 같은 대국 ID → 더 긴 기보로 이어 둠 (짧은 쪽이 앞부분과 일치할 때만, 아니면 방장 기보)
+  2. 한쪽만 진행 중 대국 보유 → 그 대국을 이어 둠 (그쪽 진영 유지) — 다른 기기/브라우저로 다시 들어와도 이어짐
+  3. 둘 다 없음 → 새 대국 (방장 = 진영 0)
+- 끊긴 동안에는 `isPlayerHuman()`이 `false`를 돌려 **착수 불가**입니다. 새로고침해도 "끊긴 온라인 대국"으로 복원되며(보드 반전 유지), 온라인 창에 **로컬 2인으로 이어 두기** 버튼(`continueOnlineGameLocally()`)이 나타납니다.
+- 일시적 끊김(`connectionState === 'disconnected'`)은 WebRTC가 스스로 복구를 시도하므로 `onlineUnstable` 경고만 표시하고, `failed` 또는 채널 종료일 때만 끊김으로 처리합니다.
+- 주의: 끝나지 않은 온라인 대국이 남아 있는 상태로 **다른 친구**와 연결해도 그 대국을 이어 둡니다(온라인 창 상태 문구로 미리 안내). 새로 시작하려면 연결 후 `새 게임(N)`.
 - 연결이 열리면 `getStats()`로 실제 경로를 확인해 `[온라인 연결됨]` 버튼 툴팁/상태에 **직접 연결 / 중계 서버 경유**를 표시합니다.
 
 ### 중계(TURN) 서버
 직접 P2P가 막히는 환경(양쪽 모두 대칭형 NAT인 일부 LTE/5G·회사망)에서도 연결되도록 TURN 중계를 지원합니다. 설정은 두 단계로 적용되며, **기기별 설정이 내장값보다 우선**합니다.
 
-1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`(`L6864` 부근, **현재 비어 있음** → 아래처럼 채우면 됨):
+1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`(`L7064` 부근, **현재 비어 있음** → 아래처럼 채우면 됨):
    ```js
    const TURN_DEFAULT = Object.freeze({
      meteredApp: 'myquoridor',      // dashboard.metered.ca 에서 만든 앱 이름 (myquoridor.metered.live)
@@ -225,7 +258,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 - **검증 현황 (2026-12-05)**: 설정 폼 → `RTCPeerConnection` 설정 전달(`turn:`/`turns:`·사용자·비밀번호·relay 정책), 입력 검증, Metered 엔드포인트 호출(가짜 키로 HTTP 401 확인), 내장값 복귀는 헤드리스 Chrome에서 확인했습니다. **실제 TURN 서버를 경유한 대국 연결은 아직 검증하지 못했습니다** (로컬 coturn 시도 시 Chrome이 `127.0.0.1` TURN을 사용하지 않아 실패, LAN IP로 띄우는 것은 권한 검사에서 차단 → 테스트용으로 설치했던 coturn은 삭제함). 실제 키를 넣은 뒤 온라인 팝업의 `중계 연결 테스트`로 확인하세요.
 - 내장 미리보기 브라우저처럼 WebRTC가 막힌 환경에서는 ICE 후보가 0개라 연결되지 않습니다. 검증은 실제 Chrome으로 하세요:
   ```zsh
-  /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김 13항목
+  /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김·재접속 25항목
   ```
 
 ## 7. 테스트 및 배포 운영 명령어
@@ -233,7 +266,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 ### 7.1 자가진단 테스트 실행 방법
 1. **브라우저 화면에서 확인**:
    - 로컬 파일 뒤나 배포 URL 뒤에 `?test`를 붙여 접속합니다 (예: `https://yang888271-hub.github.io/quoridor/?test`).
-   - 총 12개 스위트(2인 점프 4종, 벽 규칙 4종, 4인 특수 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 완주 및 승률)가 모두 `통과(PASS)`인지 확인합니다.
+   - 총 13개 스위트(2인 점프 4종, 벽 규칙 4종, 4인 특수 규칙, 오프닝 북 전수 검증, AI 반복 회피, 무작위 300국면 합법성, AI vs AI 20판 완주 및 승률)가 모두 `통과(PASS)`인지 확인합니다.
 2. **맥북 터미널(Node.js)에서 2초 만에 헤드리스 검증**:
    ```zsh
    cd "/Users/yang-eunseog/Downloads/쿼리도"
@@ -253,7 +286,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
   cd "/Users/yang-eunseog/Downloads/쿼리도"
   /opt/homebrew/bin/node tools/e2e_online_test.mjs
   ```
-- 검증 13항목: 초대 링크 생성 → `#join=` 링크로 참가·응답 코드 자동 생성 → 연결 → 방장/참가자 시점(보드 반전) → 무르기·힌트 비활성 → 상대 차례 클릭 무시 → 수·벽 동기화(반전 보드에서 벽 좌표 정확성 포함) → 재대국 → 연결 끊김 알림 → 페이지 오류 없음.
+- 검증 25항목 (기본 13 + 재접속 R0~R4 12): 초대 링크 생성 → `#join=` 링크로 참가·응답 코드 자동 생성 → 연결 → 방장/참가자 시점(보드 반전) → 무르기·힌트 비활성 → 상대 차례 클릭 무시 → 수·벽 동기화(반전 보드에서 벽 좌표 정확성 포함) → 재대국 → 연결 끊김 알림 → (재접속) 역할을 바꿔 다시 연결해도 이어 두기 · 새로고침 후 복원·이어 두기 · 끊긴 동안 수 차단 · 로컬 2인으로 이어 두기 → 페이지 오류 없음.
 - 같은 브라우저의 두 탭끼리 연결하려고 `--disable-features=WebRtcHideLocalIpsWithMdns` 플래그를 씁니다. 스크립트 안 `FILE` 경로가 이 폴더의 절대 경로로 고정되어 있으니 폴더를 옮기면 함께 수정하세요.
 - TURN까지 검증하려면 루프백이 아닌 주소의 TURN 서버(사용자 `qtest` / 비밀번호 `qpass`)를 준비한 뒤 `TURN_URL=turn:<IP>:3478 node tools/e2e_online_test.mjs`로 실행합니다 (중계 테스트 성공/실패·relay 경유 연결 3항목 추가).
 
@@ -263,6 +296,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 | `build_opening_book.js` | 초반 국면을 깊게 탐색해 오프닝 북 JSON 생성 (5.2절) |
 | `inject_opening_book.js` | 생성한 JSON을 `index.html`의 `BOOK_DATA` 마커 사이에 주입 |
 | `e2e_online_test.mjs` | 헤드리스 Chrome 2탭 온라인 대국 E2E 테스트 (7.2절) |
+| `ai_match.mjs` | 두 버전 AI 대전으로 승률·Elo 차이 측정 (5.4절) |
 
 ### 7.4 수정 사항 GitHub Pages 재배포 방법
 `index.html`을 수정한 뒤 아이폰 접속 주소(`https://yang888271-hub.github.io/quoridor/`)에 반영하려면 아래 명령만 실행하면 됩니다 (푸시 후 약 30~60초 내 자동 반영).

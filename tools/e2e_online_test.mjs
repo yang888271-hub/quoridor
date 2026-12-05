@@ -23,9 +23,33 @@ async function json(path, method = 'GET') {
   throw new Error('CDP not reachable');
 }
 
-async function openTab(url) {
-  const t = await json('/json/new?' + encodeURIComponent(url), 'PUT');
-  const ws = new WebSocket(t.webSocketDebuggerUrl);
+// 브라우저 수준 CDP (격리 컨텍스트 생성용)
+let browserWs = null; let bId = 0; const bPend = new Map();
+async function browserSend(method, params = {}) {
+  if (!browserWs) {
+    const v = await json('/json/version');
+    browserWs = new WebSocket(v.webSocketDebuggerUrl);
+    await new Promise((r) => browserWs.addEventListener('open', r));
+    browserWs.addEventListener('message', (e) => { const m = JSON.parse(e.data); if (m.id && bPend.has(m.id)) { bPend.get(m.id)(m); bPend.delete(m.id); } });
+  }
+  return new Promise((r) => { const i = ++bId; bPend.set(i, r); browserWs.send(JSON.stringify({ id: i, method, params })); });
+}
+
+// isolated=true: 별도 브라우저 컨텍스트(저장소 분리) = 다른 기기처럼 동작
+async function openTab(url, isolated) {
+  let wsUrl;
+  if (isolated) {
+    const ctx = await browserSend('Target.createBrowserContext');
+    const tgt = await browserSend('Target.createTarget', { url, browserContextId: ctx.result.browserContextId });
+    for (let i = 0; i < 30 && !wsUrl; i++) {
+      const list = await json('/json/list');
+      const hit = list.find((x) => x.id === tgt.result.targetId);
+      if (hit) wsUrl = hit.webSocketDebuggerUrl; else await sleep(150);
+    }
+  } else {
+    wsUrl = (await json('/json/new?' + encodeURIComponent(url), 'PUT')).webSocketDebuggerUrl;
+  }
+  const ws = new WebSocket(wsUrl);
   await new Promise((r) => ws.addEventListener('open', r));
   let id = 0; const pend = new Map(); const logs = [];
   ws.addEventListener('message', (e) => {
@@ -41,7 +65,8 @@ async function openTab(url) {
     if (r.result.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description || 'eval error');
     return r.result.result.value;
   };
-  return { ev, logs, close: () => ws.close() };
+  const reload = async () => { await send('Page.reload'); await sleep(1500); };
+  return { ev, logs, reload, close: () => ws.close() };
 }
 
 // 페이지 내 헬퍼: 보드 좌표 클릭 (뒤집힌 보드면 화면 좌표도 회전)
@@ -93,7 +118,7 @@ try {
   const code = link.split('#join=')[1];
 
   // 참가자: 초대 링크(#join=)로 열기 → 응답 코드 자동 생성
-  const B = await openTab(FILE + '#join=' + code);
+  const B = await openTab(FILE + '#join=' + code, true);
   await sleep(1500);
   await B.ev(HELPERS);
   let answer = '';
@@ -145,7 +170,75 @@ try {
   await A.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-disconnect').click(); return true;`);
   await sleep(800);
   const ib3 = await B.ev('return __info()');
-  check('guest notified of disconnect', ib3.btn === '온라인' && ib3.fb.includes('끊겼'), ib3);
+  check('guest notified of disconnect', ib3.btn === '온라인' && ib3.fb.includes('끊'), ib3);
+
+
+  // ───────── 재접속 시나리오 ─────────
+  const waitConn = async (P, Q) => { for (let i = 0; i < 60; i++) { await sleep(250); const a = await P.ev('return __info()'); const b = await Q.ev('return __info()'); if (a.btn === '온라인 연결됨' && b.btn === '온라인 연결됨' && a.hist === b.hist && !/맞추는/.test(await P.ev(`return document.getElementById('online-status').textContent`))) return true; } return false; };
+  const hostInvite = async (P) => {
+    await P.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-host').click(); return true;`);
+    let v = ''; for (let i = 0; i < 40 && !/Q1/.test(v); i++) { await sleep(250); v = await P.ev(`return document.getElementById('online-invite-text').value`); }
+    return v.match(/Q1[zp][\w-]+/)[0];
+  };
+  const joinWith = async (P, code) => {
+    await P.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-join').click(); document.getElementById('online-join-input').value = '${code}'; document.getElementById('btn-online-make-answer').click(); return true;`);
+    let v = ''; for (let i = 0; i < 40 && !v; i++) { await sleep(250); v = await P.ev(`return document.getElementById('online-answer-text').value`); }
+    return v;
+  };
+  const hostConnect = async (P, ans) => P.ev(`document.getElementById('online-answer-input').value = '${ans}'; document.getElementById('btn-online-connect').click(); return true;`);
+
+  // (R0) 새로 연결 → 새 대국 진행: A(진영0) e2, B e8, A e3
+  {
+    const c = await hostInvite(A); const ans = await joinWith(B, c); await hostConnect(A, ans);
+    check('R0 fresh reconnect (no resumable game) connects', await waitConn(A, B));
+    await play(A, 'e2'); await play(B, 'e8'); await play(A, 'e3');
+    check('R0 moves before drop', (await A.ev('return __hist()')) === 'e2 e8 e3' && (await B.ev('return __hist()')) === 'e2 e8 e3');
+  }
+  // (R1) 방장 A가 연결 끊기 → B는 착수 불가 + 이어 두기 안내
+  {
+    await A.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-disconnect').click(); document.getElementById('btn-online-close').click(); return true;`);
+    await sleep(900);
+    await play(B, 'e7');
+    const ib = await B.ev('return __info()');
+    check('R1 guest cannot move while disconnected', ib.hist === 'e2 e8 e3', ib.hist);
+    check('R1 guest told game can be resumed', /이어서 둡니다/.test(ib.fb), ib.fb);
+  }
+  // (R2) 역할을 바꿔 재접속: 이번엔 B가 방장, A가 참가 → 진영·기보 유지
+  {
+    const c = await hostInvite(B); const ans = await joinWith(A, c); await hostConnect(B, ans);
+    const ok = await waitConn(B, A);
+    const ia = await A.ev('return __info()'); const ib = await B.ev('return __info()');
+    check('R2 reversed-role reconnect resumes same game', ok && ia.hist === 'e2 e8 e3' && ib.hist === 'e2 e8 e3', { a: ia.hist, b: ib.hist });
+    check('R2 seats preserved (A bottom, B flipped, B to move)', !ia.flipped && ib.flipped && ib.turn === '나 차례' && ia.turn === '상대 차례', { ia, ib });
+    await play(B, 'e7');
+    check('R2 play continues after resume', (await A.ev('return __hist()')) === 'e2 e8 e3 e7');
+  }
+  // (R3) B가 새로고침 → 끊긴 온라인 대국으로 복원 → A가 초대, B 참가 → 이어 두기
+  {
+    await B.reload(); await B.ev(HELPERS);
+    const ib = await B.ev('return __info()');
+    check('R3 reload restores disconnected online game', ib.hist === 'e2 e8 e3 e7' && ib.flipped && /연결 끊김/.test(ib.fb), ib);
+    await sleep(1500);
+    const ia0 = await A.ev('return __info()');
+    check('R3 peer notices drop after reload', ia0.btn === '온라인', ia0.btn);
+    const c = await hostInvite(A); const ans = await joinWith(B, c); await hostConnect(A, ans);
+    const ok = await waitConn(A, B);
+    const ia = await A.ev('return __info()'); const ib2 = await B.ev('return __info()');
+    check('R3 resume after reload keeps moves and seats', ok && ia.hist === 'e2 e8 e3 e7' && ib2.hist === ia.hist && !ia.flipped && ib2.flipped && ia.turn === '나 차례', { ia, ib2 });
+    await play(A, 'e4');
+    check('R3 play continues', (await B.ev('return __hist()')) === 'e2 e8 e3 e7 e4');
+  }
+  // (R4) 끊긴 뒤 "로컬 2인으로 이어 두기"
+  {
+    await A.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-disconnect').click(); document.getElementById('btn-online-close').click(); return true;`);
+    await sleep(900);
+    const shown = await B.ev(`document.getElementById('btn-online').click(); return getComputedStyle(document.getElementById('btn-online-local')).display !== 'none';`);
+    await B.ev(`document.getElementById('btn-online-local').click(); return true;`);
+    await sleep(300);
+    const ib = await B.ev('return __info()');
+    const mode = await B.ev(`return document.getElementById('select-mode').value`);
+    check('R4 continue locally keeps position', shown && mode === '2p-local' && ib.hist === 'e2 e8 e3 e7 e4' && !ib.flipped && ib.turn.includes('사람 2'), { shown, mode, ib });
+  }
 
   check('no page errors', A.logs.length === 0 && B.logs.length === 0, [...A.logs, ...B.logs]);
   A.close(); B.close();
