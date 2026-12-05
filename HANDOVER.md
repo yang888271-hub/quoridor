@@ -1,0 +1,178 @@
+# 쿼리도 (Quoridor) vs AI — 프로젝트 인수인계서
+
+- **작성일**: 2026-12-05
+- **프로젝트 폴더**: `/Users/yang-eunseog/Downloads/쿼리도`
+- **핵심 실행 파일**: `index.html` (단일 파일 완결형 HTML + CSS + JS)
+- **GitHub 저장소**: https://github.com/yang888271-hub/quoridor
+- **실시간 서비스 주소 (GitHub Pages)**: https://yang888271-hub.github.io/quoridor/
+- **규칙·AI 자가진단 주소**: https://yang888271-hub.github.io/quoridor/?test
+
+---
+
+## 1. 프로젝트 개요 및 핵심 설계 원칙 (유지보수 시 필수 준수)
+
+본 프로젝트는 설치·빌드·별도 웹서버 없이 **맥북 Finder에서 `index.html` 더블클릭(`file://` 프로토콜)** 만으로 즉시 실행되며, 동시에 **아이폰(iOS Safari / 홈 화면 웹앱)** 에서도 한 화면 터치 조작으로 플레이할 수 있는 쿼리도 보드게임입니다.
+
+코드를 수정하거나 기능을 추가할 때 아래 **4가지 핵심 제약**을 반드시 유지해야 합니다.
+
+1. **단일 HTML 파일 유지**: 모든 스타일(`<style>`), 마크업(`<body>`), 스크립트(`<script>`)는 `index.html` 한 파일 안에 위치해야 합니다.
+2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨)
+3. **Web Worker 직렬화 격리 규칙 (매우 중요)**:
+   - `createEngine()`과 `createAICore(Engine)` 함수는 `.toString()`으로 문자열화되어 `Blob` URL 기반 Web Worker 내부에서 실행됩니다.
+   - 따라서 **`createEngine`과 `createAICore` 함수 본문 안에서는 절대 `window`, `document`, `localStorage` 또는 함수 바깥 상위 스코프 변수를 참조하면 안 됩니다.**
+4. **공식 규칙 불변성**: `Engine`이 반환하는 모든 `GameState`는 `Object.freeze`로 동결된 불변(Immutable) 객체입니다. 상태를 직접 변이(mutate)하지 말고 반드시 `Engine.applyMove(state, move)`를 통해 새 상태를 생성해야 합니다.
+
+---
+
+## 2. 아키텍처 및 `index.html` 섹션별 코드 지도
+
+전체 코드는 약 6,660줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
+
+```mermaid
+flowchart LR
+  UI["SECTION 3: UI<br/>(SVG 렌더링 · 입력 · 저장소)"]
+  AUDIO["SECTION 4: AUDIO<br/>(Web Audio API 합성)"]
+  AIMGR["SECTION 2: AIManager<br/>(메인 스레드 브리지)"]
+  WORKER["Web Worker (Blob URL)<br/>createEngine + createAICore"]
+  ENG["SECTION 1: ENGINE<br/>(불변 상태 · 합법수 · BFS)"]
+  TEST["SECTION 5: SELFTEST<br/>(?test 검증 대시보드)"]
+
+  UI --> ENG
+  UI --> AUDIO
+  UI --> AIMGR
+  AIMGR <-->|"postMessage (비동기)"| WORKER
+  TEST --> ENG
+  TEST --> AIMGR
+```
+
+| 구간 (대략적 라인) | 섹션 / 함수명 | 주요 역할 |
+| :--- | :--- | :--- |
+| `L1 ~ L1269` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
+| `L1270 ~ L1555` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 3종, SelfTest 테이블 |
+| `L1560 ~ L2203` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
+| `L2206 ~ L3703` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L3705 ~ L3843` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L3846 ~ L5978` | **`SECTION 3: UI`** (`createUI`) | SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L5981 ~ L6150` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L6153 ~ L6636` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L6639 ~ L6661` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+
+---
+
+## 3. 좌표계 및 기보 표기 규격 (`기준 칸` 정의)
+
+규칙 엔진·AI·SVG 렌더러·기보 입출력이 모두 동일한 좌표 규격을 사용합니다.
+
+### 3.1 보드 칸 좌표 `(x, y)`
+- **열(`x`)**: `0` ~ `8` ↔ `'a'` ~ `'i'` (좌측 `'a' = 0`, 우측 `'i' = 8`)
+- **행(`y`)**: `0` ~ `8` ↔ `'1'` ~ `'9'` (**하단 `'1'행 = 0`**, **상단 `'9'행 = 8`**)
+- **SVG 화면 행 변환**: SVG `y`축은 위에서 아래로 증가하므로 화면 행 인덱스는 `visRow = 8 - y`로 변환합니다.
+- **플레이어 시작 위치 및 목표**:
+  - **2인 모드**: `P0`(하단 `e1` `(4,0)` → 목표 `y = 8`), `P1`(상단 `e9` `(4,8)` → 목표 `y = 0`), 각 벽 10개
+  - **4인 모드 (시계 방향)**: `P0`(하단 `e1` → `y = 8`) → `P1`(좌측 `a5` `(0,4)` → `x = 8`) → `P2`(상단 `e9` → `y = 0`) → `P3`(우측 `i5` `(8,4)` → `x = 0`), 각 벽 5개
+
+### 3.2 벽 교차점 `(wx, wy)` 및 기준 칸 정의
+- `wx ∈ [0..7]` (`'a'` ~ `'h'`), `wy ∈ [0..7]` (`'1'` ~ `'8'`), 총 `8 × 8 × 2 = 128`개 슬롯
+- **기준 칸**: 2×2 네 칸 `(wx, wy)`, `(wx+1, wy)`, `(wx, wy+1)`, `(wx+1, wy+1)`이 만나는 교차점의 **좌하단(남서쪽) 칸 `(wx, wy)`**
+  - **가로벽 `"e3h"` (`wx=4, wy=2, orientation='H'`)**: `e3↔e4` 및 `f3↔f4` 상하 이동 차단 (`hWalls[wy * 8 + wx] = true`)
+  - **세로벽 `"e3v"` (`wx=4, wy=2, orientation='V'`)**: `e3↔f3` 및 `e4↔f4` 좌우 이동 차단 (`vWalls[wy * 8 + wx] = true`)
+
+---
+
+## 4. 상태 스키마 및 브라우저 저장소(`localStorage`) 명세
+
+### 4.1 `GameState` 주요 필드
+```js
+{
+  mode: 2 | 4,
+  players: [{ id, name, x, y, walls, goalAxis: 'x'|'y', goalValue: 0|8 }, ...],
+  hWalls: Array(64), // boolean (불변 동결)
+  vWalls: Array(64), // boolean (불변 동결)
+  walls: [{ wx, wy, orientation: 'H'|'V', player }, ...],
+  currentPlayer: 0..3,
+  turnCount: Number,
+  winner: null | 0..3,
+  lastMove: null | { type: 'move'|'wall', player, notation, ... },
+  history: [appliedMove, ...]
+}
+```
+
+### 4.2 `localStorage` 키 목록
+| 키 이름 | 용도 | 비고 |
+| :--- | :--- | :--- |
+| `quoridor_active_game_v1` | 진행 중인 대국의 설정·전체 기보·무르기 스택 위치 자동 저장 | 새로고침 시 자동 복원 |
+| `quoridor_finished_records_v1` | 종료된 대국 기록 목록 (최대 40건: 일시, 모드, 난이도, 승패, 기보 문자열) | 리플레이 및 사후 수 분석 연동 |
+| `quoridor_theme_pref_v1` | 화면 테마 설정 (`'auto'` / `'light'` / `'dark'`) | 기본값 `'auto'` (OS 설정 추종) |
+| `quoridor_audio_muted_v1` | 효과음 음소거 여부 (`'1'` / `'0'`) | Safari 오디오 언락 자동 처리 |
+
+---
+
+## 5. AI 엔진 핵심 원리 및 튜닝 가이드
+
+AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210` 부근)의 상수만 수정하면 됩니다.
+
+### 5.1 주요 튜닝 상수 (`EVAL_WEIGHTS` & `WALL_CURVE` & `DIFFICULTY_LIMITS`)
+- `PATH_DIFF_W1` (`110`): `(상대 최단거리 - 내 최단거리)` 1칸당 점수.
+- `WALL_CURVE` (`[0, 72, 134, 190, 242, 290, 336, 380, 422, 463, 502]`): 남은 벽 개수(`0~10개`)에 따른 누적 가치.
+  - 벽이 많을 때(10→9개)는 벽 1개 소모 비용이 `39점`이지만, 마지막 벽(1→0개)은 `72점`으로 급등하여 **초반 무의미한 벽 낭비를 막고 종반 결정적 방어벽을 아끼게** 만듭니다.
+  - AI가 벽을 더 공격적으로 쓰게 하려면 배열 간격을 줄이고, 벽을 더 아끼게 하려면 간격을 넓히면 됩니다.
+- `JUMP_TEMPO_BONUS` (`90`): 두 말이 인접했을 때 다음 차례 플레이어가 점프로 1턴을 단축할 수 있는 이득을 즉시 반영하여, **상대 코앞에 걸어가 공짜 점프를 헌납하는 실수**를 차단합니다.
+- `DIFFICULTY_LIMITS`:
+  - `easy`: 깊이 1 + 일정 확률로 차선책/비효율 벽 선택
+  - `medium`: 최대 깊이 5, 시간 제한 `850ms`
+  - `hard`: 최대 깊이 16 반복 심화(PVS + Killer 휴리스틱), 시간 제한 `2500ms`
+
+### 5.2 AI 수정 시 주의사항
+1. **반복 판정(`isPositionRepeated`)**: 단순 칸 좌표만 비교하면 상대가 새로 벽을 막아 되돌아 우회해야 할 때도 반복 페널티를 받아 이상한 벽을 버리게 됩니다. 현재처럼 **벽 상태를 포함한 전체 Zobrist 해시(`sHashHi`, `sHashLo`)** 일치 여부로만 판정해야 합니다.
+2. **PVS 루트 재정렬**: `chooseMove2P` 루트 루프에서 Null-Window(`-alpha-1, -alpha`) 탐색이 fail-low된 수의 반환값은 정확한 점수가 아닌 상한값이므로, `isExact === true`로 재탐색을 통과한 수만 최선수로 승격시켜야 합니다.
+
+---
+
+## 6. 데스크톱 vs 아이폰(모바일) 입력 · 레이아웃 구조
+
+- **마우스 / 맥북 트랙패드 (`evt.pointerType === 'mouse'`)**:
+  - 홈 위에 커서를 올리면 즉시 반투명 벽 미리보기 표시 → **클릭 1회**로 즉시 설치 (`Space` / 우클릭 / 화면 버튼으로 `H⇄V` 전환).
+- **아이폰 / 아이패드 터치 (`evt.pointerType === 'touch'`)**:
+  - 마우스 오버가 없으므로 실수로 벽이 놓이는 것을 막기 위해 **드래그 + 2단계 확정 방식(`pendingTouchWall`)** 으로 동작합니다.
+  - 보드 위를 탭하거나 드래그하면 손가락 위쪽 배지와 함께 벽 위치가 조정되며, 보드 하단 `#touch-wall-bar`(`벽 설치 ✓` / `방향 전환 ↻` / `취소 ✕`) 또는 동일 미리보기 벽 재탭으로 확정합니다.
+- **모바일 한 화면 레이아웃 (`@media (max-width: 780px)`)**:
+  - HTML 요소를 중복 생성하지 않고 `.board-area`와 `.side-panel`에 `display: contents`를 적용한 뒤 CSS `order`로 순서를 재배치하여 스크롤 없는 단일 화면을 구성합니다.
+  - 모바일 `<select>`, `<textarea>`, `<input>`의 `font-size: 16px` 규칙을 유지해야 iOS Safari에서 탭할 때 화면이 강제 확대되지 않습니다.
+
+---
+
+## 7. 테스트 및 배포 운영 명령어
+
+### 7.1 자가진단 테스트 실행 방법
+1. **브라우저 화면에서 확인**:
+   - 로컬 파일 뒤나 배포 URL 뒤에 `?test`를 붙여 접속합니다 (예: `https://yang888271-hub.github.io/quoridor/?test`).
+   - 총 11개 스위트(2인 점프 4종, 벽 규칙 4종, 4인 특수 규칙, 무작위 300국면 합법성, AI vs AI 20판 완주 및 승률)가 모두 `통과(PASS)`인지 확인합니다.
+2. **맥북 터미널(Node.js)에서 2초 만에 헤드리스 검증**:
+   ```zsh
+   cd "/Users/yang-eunseog/Downloads/쿼리도"
+   /opt/homebrew/bin/node -e '
+   const fs = require("fs");
+   const code = fs.readFileSync("index.html", "utf8").match(/<script>([\s\S]*?)<\/script>/)[1].replace(/\(function bootstrap\(\)[\s\S]*$/, "");
+   const { createEngine, createAIManager, createSelfTest } = new Function(code + "; return { createEngine, createAICore, createAIManager, createSelfTest };")();
+   const eng = createEngine();
+   const res = createSelfTest(eng, createAIManager(eng)).runFullSuiteSync();
+   console.table(res.results.map(r => ({ category: r.category, name: r.name, status: r.status })));
+   '
+   ```
+
+### 7.2 수정 사항 GitHub Pages 재배포 방법
+`index.html`을 수정한 뒤 아이폰 접속 주소(`https://yang888271-hub.github.io/quoridor/`)에 반영하려면 아래 명령만 실행하면 됩니다 (푸시 후 약 30~60초 내 자동 반영).
+
+```zsh
+cd "/Users/yang-eunseog/Downloads/쿼리도"
+git add index.html HANDOVER.md
+git commit -m "업데이트 내용 요약"
+git push origin main
+```
+
+---
+
+## 8. 향후 확장 포인트 제안
+
+- **오프닝 북(Opening Book) 추가**: `chooseMove2P` 초입(`state.turnCount < 6`)에 쿼리도 정석 오프닝(중앙 전진 후 상대 벽 방향 대응) 테이블을 수십 줄 추가하면 초반 응답 속도를 0ms로 단축하면서 더욱 다양한 정석 포석을 구사할 수 있습니다.
+- **온라인 실시간 대국 확장**: `Engine`이 순수 함수 + 직렬화 가능한 기보 문자열(`"e2"`, `"e3h"`) 기반으로 완전히 분리되어 있으므로, 추후 WebRTC/WebSocket 또는 PeerJS 연동을 붙일 때 `UI`의 `commitMove`에서 기보 문자열 3글자만 송수신하면 즉시 온라인 멀티플레이가 동작합니다.
