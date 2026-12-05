@@ -3157,11 +3157,269 @@
       }
 
       // 2인 AI 최선수 탐색
+      /* ---------------------------------------------------------------------
+       * 오프닝 북 (2인 전용 · 보통/어려움/힌트)
+       * - 오프라인에서 수 당 수 초씩 깊게 탐색해 미리 계산한 초반 최선수 테이블
+       * - 키는 "기보 순서"가 아닌 "국면" 기준이므로 수순이 달라도(전이) 동일 국면이면 적중
+       * - 정규화: AI(차례인 쪽)는 항상 e1 → 9행 방향으로 전진하도록 상하 반전,
+       *   좌우 대칭(a↔i) 국면은 미러링 조회 후 응답 수를 되돌려 변환
+       * - 키 형식: "<내 말><상대 말>/<내 벽 수>/<상대 벽 수>/<정렬된 벽 표기,...>"
+       * --------------------------------------------------------------------- */
+      const OPENING_BOOK = Object.freeze({/*BOOK_DATA_BEGIN*/
+        'b1d9/10/8/b1h,d1h': 'c8h',
+        'c1d9/9/8/b1h,d1h,d7h': 'b1',
+        'c1d9/9/8/b1h,d1h,d8h': 'b1',
+        'c1e8/10/8/c2h,d1h': 'd7h',
+        'c1e9/10/8/b1h,d1h': 'd7h',
+        'c2e8/10/8/c2h,e2h': 'e7v',
+        'd1a9/8/10/b8h,d8h': 'd2',
+        'd1b9/8/9/b8h,c1h,d8h': 'a1h',
+        'd1b9/8/9/b8h,d1h,d8h': 'c1',
+        'd1b9/8/9/b8h,d2h,d8h': 'd2',
+        'd1c8/8/9/c7h,e1v,e7h': 'b8v',
+        'd1c9/8/10/b8h,d8h': 'd2',
+        'd1d8/8/8/c7h,d1h,e1v,e7h': 'c8v',
+        'd1d9/10/8/b1h,d1h': 'd8v',
+        'd1d9/8/9/b8h,d1h,d8h': 'c1',
+        'd1d9/8/9/b8h,d1v,d8h': 'e8v',
+        'd1d9/8/9/b8h,d2h,d8h': 'c1',
+        'd1e8/8/9/c7h,e1v,e7h': 'g7h',
+        'd1e9/10/8/c2h,d1h': 'e8v',
+        'd1e9/10/9/d1h': 'd8h',
+        'd1e9/8/10/b8h,d8h': 'd2',
+        'd1e9/9/7/c2h,d1h,e8v,f7h': 'd8h',
+        'd1e9/9/8/b1h,d1h,d8h': 'c1',
+        'd1f9/8/8/b1h,d1h,d8h,f7h': 'g7v',
+        'd1f9/9/8/d1h,d8h,f2h': 'f8v',
+        'd2d9/9/8/c2h,e2h,e8v': 'd8h',
+        'd2e9/10/8/c2h,e2h': 'e8v',
+        'e1b9/8/10/b8h,d8h': 'd1',
+        'e1c8/8/10/c7h,e7h': 'e2',
+        'e1c9/7/9/c7h,d8h,e1v,f2h': 'd1v',
+        'e1c9/8/10/c7h,d8h': 'e2',
+        'e1c9/8/9/b8h,d1h,d8h': 'd1',
+        'e1c9/8/9/b8h,d2h,d8h': 'd1',
+        'e1c9/9/10/d8h': 'b8h',
+        'e1d8/8/9/c7h,e1v,e7h': 'd1',
+        'e1d8/9/10/e7h': 'c7h',
+        'e1d9/10/10/': 'd8h',
+        'e1d9/7/8/c7h,d1h,d8h,e1v,f2h': 'd1',
+        'e1d9/7/9/b8h,d1h,d8h,f8v': 'd1',
+        'e1d9/8/10/b8h,d8h': 'd1',
+        'e1d9/8/9/c7h,d8h,e1v': 'f2h',
+        'e1d9/8/9/d1h,d8h,f7h': 'f1',
+        'e1d9/9/10/d8h': 'c7h',
+        'e1d9/9/9/d1h,d8h': 'b8h',
+        'e1e8/10/10/': 'e7h',
+        'e1e8/10/8/c2h,d1h': 'd7h',
+        'e1e8/10/8/d1h,f1h': 'd7v',
+        'e1e8/10/9/d1h': 'd7h',
+        'e1e8/7/9/d8v,e1h,e7h,f7v': 'g8h',
+        'e1e8/8/10/c7h,e7h': 'e2',
+        'e1e8/9/8/d1h,d7h,e2h': 'e8v',
+        'e1e8/9/9/e1h,e7h': 'd8v',
+        'e1e9/10/10/': 'd8h',
+        'e1e9/10/9/d1h': 'd8h',
+        'e1e9/7/8/b8h,d1h,d8h,f7h,f8v': 'f1',
+        'e1e9/7/9/c7h,d8h,e1v,f2h': 'd1',
+        'e1e9/7/9/d1h,d8h,f7h,f8h': 'f1',
+        'e1e9/8/10/c7h,d8h': 'e2',
+        'e1e9/8/10/d8h,f8h': 'e2',
+        'e1e9/8/9/b8h,d1h,d8h': 'f8v',
+        'e1e9/8/9/d1h,d8h,f8h': 'f1',
+        'e1e9/9/10/d8h': 'e2',
+        'e1e9/9/7/b1h,d1h,d8h,f1v': 'f2h',
+        'e1e9/9/8/d1h,d8h,f2h': 'f1',
+        'e1e9/9/9/d1h,d8h': 'f7h',
+        'e1f8/8/9/d8v,e1h,e7h': 'f7v',
+        'e1f8/9/10/e7h': 'e2',
+        'e1f9/7/9/b8h,d1h,d8h,f8v': 'd1',
+        'e1f9/7/9/d8v,e1h,e7h,f7v': 'g8h',
+        'e1f9/8/9/d1h,d8h,f7h': 'f8h',
+        'e1f9/8/9/d1h,d8h,f8h': 'f1',
+        'e1f9/9/10/d8h': 'f8h',
+        'e1f9/9/8/d1h,d8h,f1h': 'e7h',
+        'e1f9/9/9/d1h,d8h': 'f8h',
+        'e1g9/7/9/d1h,d8h,f7h,f8h': 'f1',
+        'e1g9/8/10/d8h,f8h': 'e2',
+        'e1g9/8/9/d1h,d8h,f8h': 'f1',
+        'e2b8/8/10/c7h,e7h': 'e3',
+        'e2b9/8/10/c7h,d8h': 'e3',
+        'e2c8/8/10/c7h,d8h': 'e3',
+        'e2c8/8/9/c7h,e2v,e7h': 'e1',
+        'e2c9/8/9/c7h,d2h,d8h': 'f2',
+        'e2d8/8/10/c7h,e7h': 'e1',
+        'e2d9/8/10/c7h,d8h': 'e3',
+        'e2d9/8/10/d8h,f8h': 'e3',
+        'e2d9/8/9/d2h,d8h,e7h': 'b8h',
+        'e2d9/9/10/d8h': 'e1',
+        'e2e8/10/8/c2h,e2h': 'e7v',
+        'e2e8/8/9/c7h,e2v,e7h': 'e1',
+        'e2e8/8/9/d2v,e7h,g7h': 'd8v',
+        'e2e8/9/10/e7h': 'e1',
+        'e2e9/10/9/e2h': 'e8h',
+        'e2e9/8/10/d8h,f8h': 'b8h',
+        'e2e9/8/8/d2h,d8h,e1v,e7h': 'd2',
+        'e2e9/8/9/c7h,d2h,d8h': 'f2',
+        'e2e9/8/9/d2v,d8h,f8h': 'b8h',
+        'e2e9/9/8/d1v,e2h,e8h': 'f2',
+        'e2e9/9/9/d2h,d8h': 'e7h',
+        'e2f8/8/10/c7h,e7h': 'g7h',
+        'e2f8/8/8/d2v,e2h,e7h,g7h': 'e1',
+        'e2f8/9/9/d2v,e7h': 'g7h',
+        'e2f9/8/10/c7h,d8h': 'f8h',
+        'e2f9/8/10/d8h,f8h': 'e3',
+        'e2f9/8/9/d2h,d8h,e7h': 'f8v',
+        'e2f9/8/9/d8h,e2h,f8h': 'd2',
+        'e2f9/9/10/d8h': 'f8h',
+        'e2g8/8/9/d2v,e7h,g7h': 'f2',
+        'e2g8/9/10/e7h': 'e3',
+        'e2g9/8/10/d8h,f8h': 'h7h',
+        'e2g9/8/9/d2v,d8h,f8h': 'e1',
+        'e2h9/8/10/d8h,f8h': 'e3',
+        'e3f8/9/10/e7h': 'e2',
+        'e3g7/9/10/e7h': 'f6h',
+        'e3g8/9/9/e3h,e7h': 'e2',
+        'e3h8/9/10/e7h': 'h6h',
+        'f1c9/8/8/b8h,d1h,d8h,f2h': 'f2',
+        'f1c9/8/9/d1h,d8h,f7h': 'c6h',
+        'f1d9/8/7/b8h,d1h,d8h,f2h,g2v': 'e1',
+        'f1d9/8/8/d1h,d8h,f1v,f7h': 'b8h',
+        'f1d9/8/9/d1h,d8h,f8h': 'c8v',
+        'f1d9/9/8/d1h,d8h,f2h': 'b8h',
+        'f1e8/10/8/d1h,f1h': 'e7h',
+        'f1e9/10/8/d1h,f1h': 'd8h',
+        'f1e9/8/8/b8h,d1h,d8h,f2h': 'e8v',
+        'f1e9/8/8/d1h,d8h,e2h,f8h': 'g1',
+        'f1e9/8/8/d1h,d8h,f2h,f8h': 'f2',
+        'f1e9/8/9/d1h,d8h,f7h': 'f2',
+        'f1e9/8/9/d1h,d8h,f8h': 'f2',
+        'f1e9/9/7/d1h,d8h,f1h,f2h': 'g1',
+        'f1e9/9/8/d1h,d8h,f1h': 'e1',
+        'f1f9/8/7/d1h,d8h,f1h,f2h,f8h': 'g1',
+        'f1f9/8/8/d1h,d8h,f1h,f7h': 'f8h',
+        'f1f9/8/8/d1h,d8h,f1h,f8h': 'g1',
+        'f1f9/8/9/d1h,d8h,f8h': 'f2',
+        'f1f9/9/8/d1h,d8h,f1h': 'f8h',
+        'f1f9/9/8/d1h,d8h,f2h': 'f8h',
+        'f1g9/8/8/d1h,d8h,e2h,f8h': 'g7h',
+        'f1g9/8/8/d1h,d8h,f2h,f8h': 'h2h',
+        'f1g9/8/9/d1h,d8h,f8h': 'f2',
+        'f1h9/8/9/d1h,d8h,f8h': 'f2',
+        'f2e8/10/9/e2h': 'd7v',
+        'f2e8/9/8/d7v,e2h,g2h': 'e7h',
+        'f2e9/9/7/d1v,e2h,e8h,f2v': 'f1',
+        'g1d9/9/7/d1h,d8h,f1h,f2h': 'c8v',
+        'g1e8/10/8/d1h,f1h': 'd7v',
+        'g1f9/9/7/d1h,d8h,f1h,f2h': 'e7h',
+        'g1f9/9/8/d1h,d8h,f1h': 'e7h',
+        'g2e7/10/9/e2h': 'e6h'
+        /*BOOK_DATA_END*/});
+      const OPENING_BOOK_MAX_TURN = 12;
+      const BOOK_COLS = 'abcdefghi';
+
+      function bookSq(x, y, flipY, mirror) {
+        const nx = mirror ? 8 - x : x;
+        const ny = flipY ? 8 - y : y;
+        return BOOK_COLS[nx] + String(ny + 1);
+      }
+
+      function bookWall(wx, wy, ori, flipY, mirror) {
+        const nx = mirror ? 7 - wx : wx;
+        const ny = flipY ? 7 - wy : wy;
+        return BOOK_COLS[nx] + String(ny + 1) + (ori === 'H' ? 'h' : 'v');
+      }
+
+      // 차례인 플레이어 시점으로 정규화한 국면 키 (mirror=true면 좌우 반전 키)
+      function getOpeningBookKey(state, mirror) {
+        if (!state || state.mode !== 2) return '';
+        const me = state.currentPlayer;
+        const opp = 1 - me;
+        const flipY = state.players[me].goalValue === 0;
+        const pm = state.players[me];
+        const po = state.players[opp];
+        const wallNotes = [];
+        for (let i = 0; i < state.walls.length; i++) {
+          const w = state.walls[i];
+          wallNotes.push(bookWall(w.wx, w.wy, w.orientation, flipY, mirror));
+        }
+        wallNotes.sort();
+        return bookSq(pm.x, pm.y, flipY, mirror) + bookSq(po.x, po.y, flipY, mirror) +
+          '/' + pm.walls + '/' + po.walls + '/' + wallNotes.join(',');
+      }
+
+      // 정규화된 북 응답 표기를 실제 보드 좌표의 수로 복원
+      function denormalizeBookMove(note, flipY, mirror) {
+        const mv = Engine.notationToMove(note);
+        if (!mv) return null;
+        if (mv.type === 'move') {
+          return {
+            type: 'move',
+            x: mirror ? 8 - mv.x : mv.x,
+            y: flipY ? 8 - mv.y : mv.y
+          };
+        }
+        return {
+          type: 'wall',
+          wx: mirror ? 7 - mv.wx : mv.wx,
+          wy: flipY ? 7 - mv.wy : mv.wy,
+          orientation: mv.orientation
+        };
+      }
+
+      function probeOpeningBook(state, options) {
+        const opts = options || {};
+        if (opts.useBook === false || state.mode !== 2) return null;
+        if ((opts.difficulty || 'medium') === 'easy') return null;
+        if (state.turnCount > OPENING_BOOK_MAX_TURN || state.walls.length > 8) return null;
+
+        const me = state.currentPlayer;
+        const flipY = state.players[me].goalValue === 0;
+        for (let m = 0; m < 2; m++) {
+          const mirror = m === 1;
+          const entry = OPENING_BOOK[getOpeningBookKey(state, mirror)];
+          if (!entry) continue;
+
+          // 후보가 여럿이면 가중치 무작위 선택 (deterministic 옵션이면 첫 후보)
+          const list = typeof entry === 'string' ? [[entry, 1]] : entry;
+          let pick = list[0][0];
+          if (!opts.deterministic && list.length > 1) {
+            let total = 0;
+            for (let i = 0; i < list.length; i++) total += list[i][1];
+            let r = Math.random() * total;
+            for (let i = 0; i < list.length; i++) {
+              r -= list[i][1];
+              if (r <= 0) { pick = list[i][0]; break; }
+            }
+          }
+
+          const mv = denormalizeBookMove(pick, flipY, mirror);
+          if (!mv) continue;
+          try {
+            Engine.applyMove(state, mv); // 합법성 검증 (불법이면 예외 → 일반 탐색으로 폴백)
+          } catch (e) {
+            continue;
+          }
+          return {
+            move: mv,
+            notation: Engine.moveToNotation(mv),
+            score: 0,
+            depth: 0,
+            book: true
+          };
+        }
+        return null;
+      }
+
       function chooseMove2P(state, options) {
         const opts = options || {};
         const difficulty = opts.difficulty || 'medium';
         const me = state.currentPlayer;
         const legalPawnMoves = Engine.getLegalPawnMoves(state, me);
+
+        // 오프닝 북 적중 시 즉시 응답 (0ms)
+        const bookHit = probeOpeningBook(state, opts);
+        if (bookHit) return bookHit;
 
         // 1턴 즉시 골인 가능 시 즉시 승리
         for (let i = 0; i < legalPawnMoves.length; i++) {
@@ -3647,7 +3905,8 @@
             difficulty: 'hard',
             timeLimitMs: perMoveMs,
             maxDepth: prevState.mode === 2 ? 4 : 2,
-            deterministic: true
+            deterministic: true,
+            useBook: false
           });
 
           const bestState = bestRes ? Engine.applyMove(prevState, bestRes.move) : nextState;
@@ -3696,6 +3955,8 @@
         EVAL_WEIGHTS: EVAL_WEIGHTS,
         clearTT: clearTT,
         chooseMove: chooseMove,
+        getOpeningBookKey: getOpeningBookKey,
+        openingBook: OPENING_BOOK,
         evaluateState: evaluateState,
         analyzeGame: analyzeGame
       });
@@ -3835,6 +4096,7 @@
       return Object.freeze({
         EVAL_WEIGHTS: syncCore.EVAL_WEIGHTS,
         chooseMoveSync: syncCore.chooseMove,
+        openingBook: syncCore.openingBook,
         evaluateStateSync: syncCore.evaluateState,
         requestMoveAsync: requestMoveAsync,
         analyzeGameAsync: analyzeGameAsync,
@@ -4951,7 +5213,7 @@
           if (token !== aiTaskToken || isReplayMode) return;
           isHintThinking = false;
           if (res && res.move) {
-            hintData = { move: res.move, notation: res.notation };
+            hintData = { move: res.move, notation: res.book ? res.notation + ' · 정석' : res.notation };
           }
           renderPanel();
           renderDynamicBoard(false);
@@ -6391,6 +6653,79 @@
       function runFullSuiteSync() {
         const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
         const results = runRuleTestsSync();
+
+        // 오프닝 북 전수 검증: 모든 항목을 선공(하단)·후공(상단, 상하 반전)·좌우 미러 3가지 시점으로 복원해
+        // 북 적중 여부, 합법성, 좌표 변환 일관성을 확인
+        try {
+          const book = AIManager.openingBook || {};
+          const keys = Object.keys(book);
+          const COLS_T = 'abcdefghi';
+          assertCondition(keys.length >= 20, '오프닝 북 항목 수 부족: ' + keys.length);
+          const flipNote = function (note, flipY, mirror) {
+            const mv = Engine.notationToMove(note);
+            if (mv.type === 'move') {
+              return COLS_T[mirror ? 8 - mv.x : mv.x] + String((flipY ? 8 - mv.y : mv.y) + 1);
+            }
+            return COLS_T[mirror ? 7 - mv.wx : mv.wx] + String((flipY ? 7 - mv.wy : mv.wy) + 1) +
+              (mv.orientation === 'H' ? 'h' : 'v');
+          };
+          const buildFromKey = function (key, asPlayer, mirror) {
+            const parts = key.split('/');
+            const flipY = asPlayer === 1;
+            const meSq = Engine.notationToMove(flipNote(parts[0].slice(0, 2), flipY, mirror));
+            const opSq = Engine.notationToMove(flipNote(parts[0].slice(2, 4), flipY, mirror));
+            const wallNotes = parts[3] ? parts[3].split(',') : [];
+            const pl = [];
+            pl[asPlayer] = { x: meSq.x, y: meSq.y, walls: Number(parts[1]) };
+            pl[1 - asPlayer] = { x: opSq.x, y: opSq.y, walls: Number(parts[2]) };
+            return Engine.createCustomState({
+              mode: 2,
+              currentPlayer: asPlayer,
+              players: pl,
+              walls: wallNotes.map(function (w) { return flipNote(w, flipY, mirror); })
+            });
+          };
+          let checked = 0;
+          for (let i = 0; i < keys.length; i++) {
+            const variants = [[0, false], [1, false], [0, true], [1, true]];
+            for (let v = 0; v < variants.length; v++) {
+              const asPlayer = variants[v][0];
+              const mirror = variants[v][1];
+              const st = buildFromKey(keys[i], asPlayer, mirror);
+              const res = AIManager.chooseMoveSync(st, { difficulty: 'hard', deterministic: true });
+              assertCondition(res && res.book === true, '북 미적중: ' + keys[i] + ' (P' + asPlayer + (mirror ? ', 좌우반전' : '') + ')');
+              const expected = flipNote(book[keys[i]], asPlayer === 1, mirror);
+              // 좌우 대칭 국면(예: 모든 말·벽이 e열 기준 대칭)은 미러 키가 원본 키와 같으므로 원본 응답도 정답
+              const kp = keys[i].split('/');
+              const mirroredKey = flipNote(kp[0].slice(0, 2), false, true) + flipNote(kp[0].slice(2, 4), false, true) +
+                '/' + kp[1] + '/' + kp[2] + '/' +
+                (kp[3] ? kp[3].split(',').map(function (w) { return flipNote(w, false, true); }).sort().join(',') : '');
+              const symmetricAlt = (mirror && mirroredKey === keys[i]) ? flipNote(book[keys[i]], asPlayer === 1, false) : expected;
+              assertCondition(res.notation === expected || res.notation === symmetricAlt,
+                '북 좌표 변환 불일치: ' + keys[i] + ' 기대 ' + expected + ' / 실제 ' + res.notation);
+              Engine.applyMove(st, res.move); // 불법이면 예외
+              checked++;
+            }
+          }
+          // 쉬움 난이도·분석 모드(useBook:false)는 북을 사용하지 않아야 함
+          const st0 = Engine.createInitialState({ mode: 2, firstPlayer: 0 });
+          const easyRes = AIManager.chooseMoveSync(st0, { difficulty: 'easy' });
+          const noBookRes = AIManager.chooseMoveSync(st0, { difficulty: 'hard', useBook: false, timeLimitMs: 10, maxDepth: 1 });
+          assertCondition(!easyRes.book && !noBookRes.book, '쉬움/분석 모드에서 오프닝 북이 사용됨');
+          results.push({
+            category: '오프닝 북',
+            name: '오프닝 북 전 항목 적중 · 합법성 · 상하/좌우 대칭 변환 검증',
+            detail: keys.length + '개 국면 × 4시점 = ' + checked + '건 통과 · 쉬움/분석 모드 북 미사용 확인',
+            status: 'PASS'
+          });
+        } catch (err) {
+          results.push({
+            category: '오프닝 북',
+            name: '오프닝 북 전 항목 적중 · 합법성 · 상하/좌우 대칭 변환 검증',
+            detail: err && err.message ? err.message : String(err),
+            status: 'FAIL'
+          });
+        }
 
         // 무작위 국면 300개 AI 합법 수 반환 검증 (2인 220개 + 4인 80개, 난이도 3종 순환)
         try {

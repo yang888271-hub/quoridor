@@ -26,7 +26,7 @@
 
 ## 2. 아키텍처 및 `index.html` 섹션별 코드 지도
 
-전체 코드는 약 6,660줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
+전체 코드는 약 7,000줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
 
 ```mermaid
 flowchart LR
@@ -50,12 +50,12 @@ flowchart LR
 | `L1 ~ L1269` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
 | `L1270 ~ L1555` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 3종, SelfTest 테이블 |
 | `L1560 ~ L2203` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
-| `L2206 ~ L3703` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, 4인 AI, 사후 수 분석(`analyzeGame`) |
-| `L3705 ~ L3843` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
-| `L3846 ~ L5978` | **`SECTION 3: UI`** (`createUI`) | SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
-| `L5981 ~ L6150` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
-| `L6153 ~ L6636` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
-| `L6639 ~ L6661` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+| `L2206 ~ L3963` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L3965 ~ L4105` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L4107 ~ L6240` | **`SECTION 3: UI`** (`createUI`) | SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L6242 ~ L6412` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L6414 ~ L6971` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L6974 ~ L6996` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
 
 ---
 
@@ -122,7 +122,21 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
   - `medium`: 최대 깊이 5, 시간 제한 `850ms`
   - `hard`: 최대 깊이 16 반복 심화(PVS + Killer 휴리스틱), 시간 제한 `2500ms`
 
-### 5.2 AI 수정 시 주의사항
+### 5.2 오프닝 북 (`OPENING_BOOK`, 2인 전용)
+- `chooseMove2P` 맨 앞의 `probeOpeningBook()`이 먼저 조회하며, 적중하면 탐색 없이 **0ms**로 응답합니다 (결과 객체에 `book: true`, 힌트에는 `· 정석` 표시).
+- **보통 · 어려움 · 힌트**에서만 사용합니다. `쉬움`(의도적 실수 유지)과 사후 수 분석(`analyzeGame`, `useBook: false`)에서는 사용하지 않습니다.
+- 데이터는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
+- **키는 기보 순서가 아니라 국면**입니다: `"<내 말><상대 말>/<내 벽 수>/<상대 벽 수>/<정렬된 벽 목록>"`. 차례인 쪽이 항상 `e1 → 9행` 방향이 되도록 상하 반전하고, 좌우 대칭(a↔i) 국면은 미러링 조회하므로 수순이 달라도(전이) 같은 국면이면 적중합니다.
+- 북에서 꺼낸 수도 `Engine.applyMove`로 합법성을 재검증하며, 불법이면 일반 탐색으로 폴백합니다. 한 키에 `[['e2', 3], ['d8h', 1]]`처럼 가중치 후보 목록을 넣으면 무작위 변화도 줄 수 있습니다(`deterministic` 옵션이면 첫 후보).
+- **AI 평가 함수(`EVAL_WEIGHTS` 등)를 바꿨다면 북도 다시 생성**해야 성향이 일치합니다:
+  ```zsh
+  cd "/Users/yang-eunseog/Downloads/쿼리도"
+  /opt/homebrew/bin/node tools/build_opening_book.js index.html /tmp/book.json 6000 5   # 약 10~15분
+  /opt/homebrew/bin/node tools/inject_opening_book.js index.html /tmp/book.json          # BOOK_DATA 마커 사이 교체
+  ```
+  (`tools/` 스크립트는 오프라인 도구일 뿐이며 `index.html` 실행에는 필요 없습니다.)
+
+### 5.3 AI 수정 시 주의사항
 1. **반복 판정(`isPositionRepeated`)**: 단순 칸 좌표만 비교하면 상대가 새로 벽을 막아 되돌아 우회해야 할 때도 반복 페널티를 받아 이상한 벽을 버리게 됩니다. 현재처럼 **벽 상태를 포함한 전체 Zobrist 해시(`sHashHi`, `sHashLo`)** 일치 여부로만 판정해야 합니다.
 2. **PVS 루트 재정렬**: `chooseMove2P` 루트 루프에서 Null-Window(`-alpha-1, -alpha`) 탐색이 fail-low된 수의 반환값은 정확한 점수가 아닌 상한값이므로, `isExact === true`로 재탐색을 통과한 수만 최선수로 승격시켜야 합니다.
 
@@ -146,7 +160,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 ### 7.1 자가진단 테스트 실행 방법
 1. **브라우저 화면에서 확인**:
    - 로컬 파일 뒤나 배포 URL 뒤에 `?test`를 붙여 접속합니다 (예: `https://yang888271-hub.github.io/quoridor/?test`).
-   - 총 11개 스위트(2인 점프 4종, 벽 규칙 4종, 4인 특수 규칙, 무작위 300국면 합법성, AI vs AI 20판 완주 및 승률)가 모두 `통과(PASS)`인지 확인합니다.
+   - 총 12개 스위트(2인 점프 4종, 벽 규칙 4종, 4인 특수 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 완주 및 승률)가 모두 `통과(PASS)`인지 확인합니다.
 2. **맥북 터미널(Node.js)에서 2초 만에 헤드리스 검증**:
    ```zsh
    cd "/Users/yang-eunseog/Downloads/쿼리도"
@@ -174,5 +188,5 @@ git push origin main
 
 ## 8. 향후 확장 포인트 제안
 
-- **오프닝 북(Opening Book) 추가**: `chooseMove2P` 초입(`state.turnCount < 6`)에 쿼리도 정석 오프닝(중앙 전진 후 상대 벽 방향 대응) 테이블을 수십 줄 추가하면 초반 응답 속도를 0ms로 단축하면서 더욱 다양한 정석 포석을 구사할 수 있습니다.
+- ~~**오프닝 북(Opening Book) 추가**~~ → **2026-12-05 구현 완료** (5.2절 참고). 추가 아이디어: 북 항목에 가중치 후보를 넣어 포석 다양화, 4인 모드용 북.
 - **온라인 실시간 대국 확장**: `Engine`이 순수 함수 + 직렬화 가능한 기보 문자열(`"e2"`, `"e3h"`) 기반으로 완전히 분리되어 있으므로, 추후 WebRTC/WebSocket 또는 PeerJS 연동을 붙일 때 `UI`의 `commitMove`에서 기보 문자열 3글자만 송수신하면 즉시 온라인 멀티플레이가 동작합니다.
