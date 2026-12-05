@@ -26,7 +26,7 @@
 
 ## 2. 아키텍처 및 `index.html` 섹션별 코드 지도
 
-전체 코드는 약 7,670줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
+전체 코드는 약 7,960줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
 
 ```mermaid
 flowchart LR
@@ -49,16 +49,16 @@ flowchart LR
 
 | 구간 (대략적 라인) | 섹션 / 함수명 | 주요 역할 |
 | :--- | :--- | :--- |
-| `L1 ~ L1308` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
-| `L1310 ~ L1637` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말), SelfTest 테이블 |
-| `L1642 ~ L2285` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
-| `L2288 ~ L4045` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
-| `L4047 ~ L4187` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
-| `L4189 ~ L6703` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
-| `L6705 ~ L6916` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), 연결 상태 이벤트 |
-| `L6918 ~ L7088` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
-| `L7090 ~ L7647` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
-| `L7650 ~ L7673` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+| `L1 ~ L1316` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
+| `L1318 ~ L1664` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말), SelfTest 테이블 |
+| `L1669 ~ L2312` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
+| `L2315 ~ L4072` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L4074 ~ L4214` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L4216 ~ L6829` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L6831 ~ L7203` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), **TURN 설정·Metered 자격 증명 조회·중계 테스트**, 연결 경로 판별, 연결 상태 이벤트 |
+| `L7205 ~ L7375` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L7377 ~ L7934` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L7937 ~ L7960` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
 
 ---
 
@@ -106,6 +106,7 @@ flowchart LR
 | `quoridor_active_game_v1` | 진행 중인 대국의 설정·전체 기보·무르기 스택 위치 자동 저장 | 새로고침 시 자동 복원 |
 | `quoridor_finished_records_v1` | 종료된 대국 기록 목록 (최대 40건: 일시, 모드, 난이도, 승패, 기보 문자열) | 리플레이 및 사후 수 분석 연동 |
 | `quoridor_theme_pref_v1` | 화면 테마 설정 (`'auto'` / `'light'` / `'dark'`) | 기본값 `'auto'` (OS 설정 추종) |
+| `quoridor_turn_config_v1` | 이 기기 전용 중계(TURN) 서버 설정 (Metered 앱/키, 직접 입력 서버, 중계 전용 여부) | 없으면 코드의 `TURN_DEFAULT` 사용 |
 | `quoridor_audio_muted_v1` | 효과음 음소거 여부 (`'1'` / `'0'`) | Safari 오디오 언락 자동 처리 |
 
 ---
@@ -173,7 +174,24 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 - 초대 코드는 URL **해시(`#join=`)** 에 실어 서버 로그에 남지 않으며, 열자마자 `history.replaceState`로 주소창에서 지웁니다.
 - DataChannel 메시지(JSON): `hello`, `new {first}`, `mv {i, n}`(i = 직전 기보 길이), `syncReq`, `sync {first, moves}`, `bye`. 기보 길이가 어긋나거나 불법 수면 **방장 기보를 기준으로 강제 동기화**합니다.
 - 새로고침 시 P2P 연결은 사라지므로 진행 중 온라인 대국은 **같은 국면의 2인 로컬 대국으로 복원**됩니다.
-- **한계**: TURN 중계 서버가 없어서 양쪽이 모두 대칭형 NAT(일부 LTE/5G·기업망)이면 연결이 실패할 수 있습니다 → 같은 Wi-Fi에서 다시 시도하도록 안내 메시지를 띄웁니다. 확실한 연결이 필요해지면 `ICE_SERVERS`에 TURN 서버를 추가하면 됩니다.
+- 연결이 열리면 `getStats()`로 실제 경로를 확인해 `[온라인 연결됨]` 버튼 툴팁/상태에 **직접 연결 / 중계 서버 경유**를 표시합니다.
+
+### 중계(TURN) 서버
+직접 P2P가 막히는 환경(양쪽 모두 대칭형 NAT인 일부 LTE/5G·회사망)에서도 연결되도록 TURN 중계를 지원합니다. 설정은 두 단계로 적용되며, **기기별 설정이 내장값보다 우선**합니다.
+
+1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`:
+   ```js
+   const TURN_DEFAULT = Object.freeze({
+     meteredApp: 'myquoridor',      // dashboard.metered.ca 에서 만든 앱 이름 (myquoridor.metered.live)
+     meteredApiKey: '<API 키>',     // 브라우저 공개용 키 — 대시보드에서 허용 도메인을 github.io로 제한
+     servers: []                    // 직접 운영 coturn 등: { urls, username, credential }
+   });
+   ```
+   Metered 키가 있으면 연결할 때마다 `https://<앱>.metered.live/api/v1/turn/credentials?apiKey=…`로 임시 자격 증명을 받아(10분 캐시, 4초 시간 제한) STUN 목록 뒤에 붙입니다. 조회에 실패해도 STUN만으로 계속 진행합니다.
+2. **기기별 설정** — 온라인 팝업의 `중계(TURN) 서버 설정` 접이식 영역: Metered 앱 이름/API 키 또는 `turn:`/`turns:` 주소·사용자·비밀번호 입력, `항상 중계 서버로만 연결`(`iceTransportPolicy: 'relay'`, IP 비공개·테스트용), `중계 연결 테스트`(relay 전용으로 후보를 모아 실제 할당 여부 확인), `내장값으로`. 저장소 키: `quoridor_turn_config_v1`.
+- 무료 Metered Open Relay는 월 20GB 정도로 알려져 있으며, 쿼리도는 수 하나가 수십 바이트라 사실상 무제한입니다(가입·대시보드에서 현재 한도 확인).
+- TURN이 설정되면 ICE 수집 대기 시간이 3.5초 → 6초로 늘어나 초대/응답 코드 생성이 조금 느려질 수 있습니다.
+- **검증 현황 (2026-12-05)**: 설정 폼 → `RTCPeerConnection` 설정 전달(`turn:`/`turns:`·사용자·비밀번호·relay 정책), 입력 검증, Metered 엔드포인트 호출(가짜 키로 HTTP 401 확인), 내장값 복귀는 헤드리스 Chrome에서 확인했습니다. **실제 TURN 서버를 경유한 대국 연결은 아직 검증하지 못했습니다** (로컬 coturn은 Chrome이 127.0.0.1 TURN을 사용하지 않아 실패, LAN IP로 띄우는 것은 권한 검사에서 차단). 실제 키를 넣은 뒤 `중계 연결 테스트` 또는 `TURN_URL=… node tools/e2e_online_test.mjs`로 확인하세요.
 - 내장 미리보기 브라우저처럼 WebRTC가 막힌 환경에서는 ICE 후보가 0개라 연결되지 않습니다. 검증은 실제 Chrome으로 하세요:
   ```zsh
   /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김 13항목
@@ -213,4 +231,4 @@ git push origin main
 ## 8. 향후 확장 포인트 제안
 
 - ~~**오프닝 북(Opening Book) 추가**~~ → **2026-12-05 구현 완료** (5.2절 참고). 추가 아이디어: 북 항목에 가중치 후보를 넣어 포석 다양화, 4인 모드용 북.
-- ~~**온라인 실시간 대국 확장**~~ → **2026-12-05 구현 완료** (6.5절, 서버 없는 WebRTC P2P). 추가 아이디어: TURN 서버 추가로 LTE 간 연결 보장, 끊김 후 재접속 시 `sync`로 이어 두기, 대국 시간 제한(체스 클록), 4인 온라인.
+- ~~**온라인 실시간 대국 확장**~~ → **2026-12-05 구현 완료** (6.5절, 서버 없는 WebRTC P2P). 추가 아이디어: ~~TURN 서버~~(구현 완료 — `TURN_DEFAULT`에 Metered 키만 넣으면 됨), 끊김 후 재접속 시 `sync`로 이어 두기, 대국 시간 제한(체스 클록), 4인 온라인.

@@ -404,6 +404,14 @@
     .online-row { display: flex; justify-content: flex-end; gap: 6px; }
     .online-code { min-height: 64px; word-break: break-all; }
     .online-note { font-size: 12px !important; color: var(--text-muted) !important; }
+    .turn-box { border: 1px solid var(--border-soft); border-radius: var(--radius-sm); padding: 8px 10px; display: flex; flex-direction: column; gap: 8px; }
+    .turn-box[open] { gap: 8px; }
+    .turn-box summary { cursor: pointer; font-size: 12.5px; font-weight: 700; color: var(--text-sub); }
+    .turn-box > * + * { margin-top: 8px; }
+    .turn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; }
+    .turn-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 11.5px; color: var(--text-sub); }
+    .turn-grid label:nth-child(3) { grid-column: 1 / -1; }
+    .turn-grid input { width: 100%; min-width: 0; font-size: 12.5px; padding: 6px 8px; border: 1px solid var(--border-soft); border-radius: var(--radius-sm); background: var(--bg-panel); color: var(--text-main); user-select: text; }
 
     /* 터치 기기용 2단계 벽 설치 확인 바 */
     .touch-wall-bar {
@@ -1555,6 +1563,25 @@
           <button type="button" id="btn-online-join">초대받은 코드로 참가</button>
         </div>
         <p class="online-note">방장은 하단(선/후공은 대국 설정의 "선공 선택"을 따름), 참가자 화면은 자기 말이 아래로 오도록 보드가 뒤집혀 표시됩니다.</p>
+
+        <details class="turn-box" id="turn-box">
+          <summary>중계(TURN) 서버 설정 — <span id="turn-summary">확인 중…</span></summary>
+          <p class="online-note">LTE/5G·회사망처럼 직접 연결이 막힌 환경에서도 대국할 수 있도록 중계 서버를 거칩니다. 무료 Metered Open Relay(월 20GB, 쿼리도 수천 판 분량)는 dashboard.metered.ca 에서 앱을 만들면 앱 이름과 API 키를 받을 수 있습니다. 여기 저장한 값은 이 기기에만 적용됩니다.</p>
+          <div class="turn-grid">
+            <label>Metered 앱 이름<input type="text" id="turn-metered-app" placeholder="예: myquoridor (….metered.live)" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+            <label>Metered API 키<input type="text" id="turn-metered-key" placeholder="API 키" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+            <label>직접 입력 TURN 주소 (선택)<input type="text" id="turn-url" placeholder="turns:turn.example.com:443?transport=tcp" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+            <label>사용자 이름<input type="text" id="turn-user" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+            <label>비밀번호(credential)<input type="text" id="turn-pass" autocomplete="off" autocapitalize="off" spellcheck="false" /></label>
+          </div>
+          <label class="checkbox-label"><input type="checkbox" id="turn-relay-only" /><span>항상 중계 서버로만 연결 (IP 주소 비공개 · 테스트용)</span></label>
+          <div class="online-row">
+            <button type="button" id="btn-turn-reset">내장값으로</button>
+            <button type="button" id="btn-turn-test">중계 연결 테스트</button>
+            <button type="button" id="btn-turn-save" class="primary">저장</button>
+          </div>
+          <div class="online-note" id="turn-feedback"></div>
+        </details>
       </div>
 
       <div class="online-step" id="online-step-host">
@@ -4235,6 +4262,7 @@
       // 온라인 대국 상태 (방장 = P0 진영, 참가자 = P1 진영)
       let onlineSeat = 0;
       let onlinePeerLost = false;
+      let onlinePath = ''; // 'direct' | 'relay'
       let boardFlipped = false;
 
       // 비동기 작업 제어
@@ -4944,6 +4972,9 @@
         selectDiff.disabled = gameConfig.modeKey === '2p-local' || isOnlineMode();
         btnOnline.classList.toggle('connected', Online.isConnected());
         btnOnline.textContent = Online.isConnected() ? '온라인 연결됨' : '온라인';
+        btnOnline.title = Online.isConnected()
+          ? (onlinePath === 'relay' ? '중계(TURN) 서버 경유로 연결됨' : onlinePath === 'direct' ? '기기 간 직접(P2P) 연결됨' : '연결됨')
+          : '친구와 온라인 1:1 대국';
 
         // 기보 목록 렌더링 (클릭 시 해당 수로 리플레이 이동 가능, 분석 배지 지원)
         const historySource = sourceStates[isReplayMode ? replayStates.length - 1 : stackIndex].history;
@@ -5391,8 +5422,11 @@
 
       function openOnlineModal(step) {
         closeMobileDrawer();
+        refreshTurnForm();
+        setTurnFeedback('', '');
         if (Online.isConnected()) {
-          setOnlineStatus('연결됨 — ' + (onlineSeat === 0 ? '방장' : '참가자') + '로 대국 중입니다.', 'ok');
+          setOnlineStatus('연결됨 — ' + (onlineSeat === 0 ? '방장' : '참가자') + '로 대국 중입니다' +
+            (onlinePath === 'relay' ? ' (중계 서버 경유)' : onlinePath === 'direct' ? ' (직접 연결)' : '') + '.', 'ok');
           showOnlineStep(null);
         } else if (step) {
           showOnlineStep(step);
@@ -5431,6 +5465,79 @@
         }
       }
 
+      // ---- 중계(TURN) 서버 설정 폼 ----
+      function turnSummaryText() {
+        const cfg = Online.getTurnConfig();
+        if (!Online.isTurnConfigured(cfg)) return '미설정 (같은 Wi-Fi·대부분의 가정망은 중계 없이 연결됨)';
+        const what = cfg.meteredApp ? 'Metered(' + cfg.meteredApp + ')' : '직접 입력 서버';
+        return (cfg.source === 'device' ? '이 기기 설정: ' : '내장: ') + what + (cfg.relayOnly ? ' · 중계 전용' : '');
+      }
+
+      function refreshTurnForm() {
+        const cfg = Online.getTurnConfig();
+        const own = cfg.source === 'device';
+        const sv = own && cfg.servers[0] ? cfg.servers[0] : null;
+        document.getElementById('turn-metered-app').value = own ? cfg.meteredApp : '';
+        document.getElementById('turn-metered-key').value = own ? cfg.meteredApiKey : '';
+        document.getElementById('turn-url').value = sv ? (Array.isArray(sv.urls) ? sv.urls.join(' ') : sv.urls) : '';
+        document.getElementById('turn-user').value = sv && sv.username ? sv.username : '';
+        document.getElementById('turn-pass').value = sv && sv.credential ? sv.credential : '';
+        document.getElementById('turn-relay-only').checked = !!cfg.relayOnly;
+        document.getElementById('turn-summary').textContent = turnSummaryText();
+      }
+
+      function readTurnForm() {
+        const url = document.getElementById('turn-url').value.trim();
+        const urls = url ? url.split(/[\s,]+/).filter(Boolean) : [];
+        const servers = urls.length ? [{
+          urls: urls.length === 1 ? urls[0] : urls,
+          username: document.getElementById('turn-user').value.trim(),
+          credential: document.getElementById('turn-pass').value.trim()
+        }] : [];
+        return {
+          meteredApp: document.getElementById('turn-metered-app').value,
+          meteredApiKey: document.getElementById('turn-metered-key').value,
+          servers: servers,
+          relayOnly: document.getElementById('turn-relay-only').checked
+        };
+      }
+
+      function setTurnFeedback(text, kind) {
+        const el = document.getElementById('turn-feedback');
+        el.textContent = text;
+        el.style.color = kind === 'ok' ? 'var(--ok)' : kind === 'err' ? 'var(--danger)' : '';
+      }
+
+      function saveTurnForm() {
+        const f = readTurnForm();
+        const urlOk = f.servers.every(function (sv) {
+          return [].concat(sv.urls).every(function (u) { return /^turns?:/i.test(u); });
+        });
+        if (!urlOk) {
+          setTurnFeedback('TURN 주소는 turn: 또는 turns: 로 시작해야 합니다.', 'err');
+          return false;
+        }
+        if ((f.meteredApp && !f.meteredApiKey.trim()) || (!f.meteredApp.trim() && f.meteredApiKey.trim())) {
+          setTurnFeedback('Metered는 앱 이름과 API 키를 모두 입력해야 합니다.', 'err');
+          return false;
+        }
+        const hasOwn = f.meteredApp.trim() || f.servers.length;
+        Online.saveTurnConfig(hasOwn || f.relayOnly ? f : null);
+        refreshTurnForm();
+        setTurnFeedback('저장했습니다. 다음 연결부터 적용됩니다.', 'ok');
+        return true;
+      }
+
+      function runTurnTest() {
+        if (!saveTurnForm()) return;
+        setTurnFeedback('중계 서버 점검 중… (최대 10초)', '');
+        Online.testRelay().then(function (res) {
+          setTurnFeedback(res.message, res.ok ? 'ok' : 'err');
+        }).catch(function (err) {
+          setTurnFeedback('점검 실패: ' + (err && err.message ? err.message : err), 'err');
+        });
+      }
+
       function hostCreateInvite() {
         showOnlineStep('host');
         onlineInviteText.value = '';
@@ -5447,7 +5554,9 @@
       function hostConnect() {
         setOnlineStatus('연결 중…', '');
         Online.acceptAnswer(onlineAnswerInput.value).then(function () {
-          setOnlineStatus('연결 중… (몇 초 이상 걸리면 두 기기가 같은 Wi-Fi인지 확인해 보세요)', '');
+          setOnlineStatus(Online.isTurnConfigured()
+            ? '연결 중… (필요하면 중계 서버를 경유합니다)'
+            : '연결 중… (몇 초 이상 걸리면 두 기기가 같은 Wi-Fi인지 확인해 보세요)', '');
         }).catch(function (err) {
           setOnlineStatus('연결 실패: ' + (err && err.message ? err.message : err), 'err');
         });
@@ -5584,6 +5693,13 @@
             onlineSeat = role === 'host' ? 0 : 1;
             onlinePeerLost = false;
             setOnlineStatus('연결 성공! 대국을 시작합니다.', 'ok');
+            setTimeout(function () {
+              Online.getConnectionPath().then(function (path) {
+                if (!path || !Online.isConnected()) return;
+                onlinePath = path;
+                renderPanel();
+              });
+            }, 400);
             showOnlineStep(null);
             setTimeout(function () { onlineModal.classList.remove('open'); }, 700);
             if (role === 'host') {
@@ -5613,8 +5729,11 @@
           close: function (reason) {
             if (reason === 'local') return;
             onlinePeerLost = true;
+            onlinePath = '';
             setOnlineStatus(reason === 'failed'
-              ? '연결 실패 — 두 기기 중 하나가 모바일 데이터(LTE/5G)면 직접 연결이 막힐 수 있습니다. 같은 Wi-Fi에서 다시 시도해 보세요.'
+              ? (Online.isTurnConfigured()
+                ? '연결 실패 — 중계 서버로도 연결하지 못했습니다. 아래 [중계(TURN) 서버 설정]에서 [중계 연결 테스트]를 눌러 확인해 보세요.'
+                : '연결 실패 — 모바일 데이터(LTE/5G)·회사망은 직접 연결이 막힐 수 있습니다. 같은 Wi-Fi에서 다시 시도하거나 아래 [중계(TURN) 서버 설정]을 추가하세요.')
               : '상대와의 연결이 끊겼습니다.', 'err');
             showOnlineStep('choose');
             renderPanel();
@@ -6608,6 +6727,13 @@
           renderPanel();
         });
         document.getElementById('btn-online-close').addEventListener('click', closeOnlineModal);
+        document.getElementById('btn-turn-save').addEventListener('click', saveTurnForm);
+        document.getElementById('btn-turn-test').addEventListener('click', runTurnTest);
+        document.getElementById('btn-turn-reset').addEventListener('click', function () {
+          Online.saveTurnConfig(null);
+          refreshTurnForm();
+          setTurnFeedback('이 기기 설정을 지우고 내장 설정으로 되돌렸습니다.', 'ok');
+        });
 
         document.getElementById('btn-help').addEventListener('click', function () {
           closeMobileDrawer();
@@ -6706,15 +6832,33 @@
      * SECTION 6: ONLINE (서버 없는 1:1 온라인 대국 — WebRTC DataChannel P2P)
      * - 외부 라이브러리 0개: 브라우저 내장 RTCPeerConnection만 사용
      * - 시그널링 서버 대신 "초대 링크 ↔ 응답 코드" 2단계 수동 교환 (카톡·메시지 등으로 전달)
-     * - 공용 STUN 주소만 NAT 통과용으로 참조 (데이터는 두 기기 간 직접 P2P 전송)
+     * - 공용 STUN 주소로 NAT 통과, 직접 연결이 막히면 TURN(중계) 서버 경유 (설정 시)
      * - 코드 형식: 'Q1z' + base64url(deflate-raw(JSON)) / 압축 미지원 브라우저는 'Q1p' + base64url(JSON)
      * ============================================================================ */
     function createOnline() {
-      const ICE_SERVERS = [
+      const STUN_SERVERS = [
         { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
         { urls: 'stun:stun.cloudflare.com:3478' }
       ];
       const ICE_GATHER_TIMEOUT_MS = 3500;
+      const ICE_GATHER_TIMEOUT_TURN_MS = 6000; // TURN 할당(TCP/TLS 포함)은 조금 더 기다림
+
+      /* TURN(중계) 서버 기본 설정 — 모든 사용자에게 적용되는 내장값
+       * - Metered Open Relay(무료): https://dashboard.metered.ca 에서 앱 생성 후
+       *   meteredApp = '<앱이름>' (예: 'myquoridor' → myquoridor.metered.live), meteredApiKey = '<API 키>'
+       *   (이 키는 브라우저 공개용 키입니다. 대시보드에서 허용 도메인을 github.io로 제한하세요)
+       * - 직접 운영하는 coturn 등: servers 에 { urls, username, credential } 추가
+       * 각 기기의 [온라인 → 중계 서버 설정]에서 저장한 값(localStorage)이 있으면 그 값을 우선 사용 */
+      const TURN_DEFAULT = Object.freeze({
+        meteredApp: '',
+        meteredApiKey: '',
+        servers: []
+      });
+      const TURN_STORAGE_KEY = 'quoridor_turn_config_v1';
+      const TURN_FETCH_TIMEOUT_MS = 4000;
+      const TURN_CACHE_MS = 10 * 60 * 1000;
+      let turnCache = null; // { key, servers, at }
+      let lastTurnInfo = { configured: false, ok: false, count: 0, error: '' };
 
       let pc = null;
       let dc = null;
@@ -6788,7 +6932,7 @@
       function waitIceGathering(conn) {
         return new Promise(function (resolve) {
           if (conn.iceGatheringState === 'complete') { resolve(); return; }
-          const timer = setTimeout(done, ICE_GATHER_TIMEOUT_MS);
+          const timer = setTimeout(done, lastTurnInfo.ok ? ICE_GATHER_TIMEOUT_TURN_MS : ICE_GATHER_TIMEOUT_MS);
           function done() {
             clearTimeout(timer);
             conn.removeEventListener('icegatheringstatechange', check);
@@ -6823,11 +6967,122 @@
         };
       }
 
-      function newPeer() {
+      /* ---------- TURN 설정 로드/저장 및 자격 증명 조회 ---------- */
+      function sanitizeTurnConfig(raw) {
+        const c = raw && typeof raw === 'object' ? raw : {};
+        const servers = Array.isArray(c.servers) ? c.servers.filter(function (sv) {
+          return sv && sv.urls && (typeof sv.urls === 'string' || Array.isArray(sv.urls));
+        }).map(function (sv) {
+          const o = { urls: sv.urls };
+          if (sv.username) o.username = String(sv.username);
+          if (sv.credential) o.credential = String(sv.credential);
+          return o;
+        }) : [];
+        return {
+          meteredApp: String(c.meteredApp || '').trim().toLowerCase().replace(/\.metered\.live.*$/, '').replace(/^https?:\/\//, ''),
+          meteredApiKey: String(c.meteredApiKey || '').trim(),
+          servers: servers,
+          relayOnly: !!c.relayOnly
+        };
+      }
+
+      function getTurnConfig() {
+        let saved = null;
+        try { saved = JSON.parse(localStorage.getItem(TURN_STORAGE_KEY) || 'null'); } catch (e) {}
+        if (saved && (saved.meteredApp || (saved.servers && saved.servers.length))) {
+          return Object.assign(sanitizeTurnConfig(saved), { source: 'device' });
+        }
+        const base = sanitizeTurnConfig(TURN_DEFAULT);
+        base.relayOnly = !!(saved && saved.relayOnly);
+        base.source = 'builtin';
+        return base;
+      }
+
+      function saveTurnConfig(cfg) {
+        turnCache = null;
+        try {
+          if (cfg) localStorage.setItem(TURN_STORAGE_KEY, JSON.stringify(sanitizeTurnConfig(cfg)));
+          else localStorage.removeItem(TURN_STORAGE_KEY);
+        } catch (e) {}
+      }
+
+      function isTurnConfigured(cfg) {
+        const c = cfg || getTurnConfig();
+        return !!((c.meteredApp && c.meteredApiKey) || c.servers.length);
+      }
+
+      function fetchWithTimeout(url, ms) {
+        const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, ms);
+        return fetch(url, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' })
+          .finally(function () { clearTimeout(timer); });
+      }
+
+      // STUN + (설정 시) TURN 서버 목록. Metered 자격 증명은 10분간 캐시, 실패해도 STUN만으로 계속 진행
+      async function getIceServers() {
+        const cfg = getTurnConfig();
+        const list = STUN_SERVERS.slice();
+        lastTurnInfo = { configured: isTurnConfigured(cfg), ok: false, count: 0, error: '' };
+        for (let i = 0; i < cfg.servers.length; i++) list.push(cfg.servers[i]);
+        if (cfg.meteredApp && cfg.meteredApiKey) {
+          const cacheKey = cfg.meteredApp + '|' + cfg.meteredApiKey;
+          if (turnCache && turnCache.key === cacheKey && Date.now() - turnCache.at < TURN_CACHE_MS) {
+            for (let i = 0; i < turnCache.servers.length; i++) list.push(turnCache.servers[i]);
+          } else {
+            try {
+              const url = 'https://' + encodeURIComponent(cfg.meteredApp) + '.metered.live/api/v1/turn/credentials?apiKey=' +
+                encodeURIComponent(cfg.meteredApiKey);
+              const resp = await fetchWithTimeout(url, TURN_FETCH_TIMEOUT_MS);
+              if (!resp.ok) throw new Error('HTTP ' + resp.status);
+              const arr = sanitizeTurnConfig({ servers: await resp.json() }).servers;
+              turnCache = { key: cacheKey, servers: arr, at: Date.now() };
+              for (let i = 0; i < arr.length; i++) list.push(arr[i]);
+            } catch (e) {
+              lastTurnInfo.error = 'Metered 자격 증명 조회 실패 (' + (e && e.name === 'AbortError' ? '시간 초과' : (e && e.message ? e.message : e)) + ')';
+            }
+          }
+        }
+        lastTurnInfo.count = list.length - STUN_SERVERS.length;
+        lastTurnInfo.ok = lastTurnInfo.count > 0;
+        return { iceServers: list, relayOnly: cfg.relayOnly && lastTurnInfo.ok };
+      }
+
+      // 중계 연결 자가 점검: relay 전용 정책으로 후보를 모아 TURN 할당이 실제로 되는지 확인
+      async function testRelay() {
+        const ice = await getIceServers();
+        if (!lastTurnInfo.ok) {
+          return { ok: false, message: lastTurnInfo.error || '중계(TURN) 서버가 설정되어 있지 않습니다.' };
+        }
+        const probe = new RTCPeerConnection({ iceServers: ice.iceServers, iceTransportPolicy: 'relay' });
+        const found = [];
+        probe.onicecandidate = function (evt) {
+          if (evt.candidate && / typ relay/.test(evt.candidate.candidate)) found.push(evt.candidate.candidate);
+        };
+        try {
+          probe.createDataChannel('probe');
+          await probe.setLocalDescription(await probe.createOffer());
+          const t0 = Date.now();
+          while (Date.now() - t0 < ICE_GATHER_TIMEOUT_TURN_MS && probe.iceGatheringState !== 'complete') {
+            await new Promise(function (r) { setTimeout(r, 150); });
+          }
+        } finally {
+          probe.close();
+        }
+        return found.length > 0
+          ? { ok: true, message: '중계 서버 정상 — 중계 경로 ' + found.length + '개 확보 (LTE/5G에서도 연결 가능)' }
+          : { ok: false, message: '중계 서버 응답 없음 — 주소/키/비밀번호를 확인하세요.' };
+      }
+
+      async function newPeer() {
         close(true);
         sessionId++;
         const mySession = sessionId;
-        pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+        const ice = await getIceServers();
+        if (mySession !== sessionId) throw new Error('취소되었습니다.');
+        pc = new RTCPeerConnection({
+          iceServers: ice.iceServers,
+          iceTransportPolicy: ice.relayOnly ? 'relay' : 'all'
+        });
         pc.onconnectionstatechange = function () {
           if (mySession !== sessionId || !pc) return;
           emit('state', pc.connectionState);
@@ -6839,7 +7094,7 @@
       // 방장: 초대 코드(offer) 생성
       async function createInvite() {
         if (!isSupported()) throw new Error('이 브라우저는 WebRTC를 지원하지 않습니다.');
-        const mySession = newPeer();
+        const mySession = await newPeer();
         role = 'host';
         bindChannel(pc.createDataChannel('quoridor', { ordered: true }), mySession);
         await pc.setLocalDescription(await pc.createOffer());
@@ -6853,7 +7108,7 @@
         if (!isSupported()) throw new Error('이 브라우저는 WebRTC를 지원하지 않습니다.');
         const desc = await decodeDescription(text);
         if (desc.type !== 'offer') throw new Error('초대 코드가 아닙니다 (응답 코드를 붙여넣었는지 확인하세요).');
-        const mySession = newPeer();
+        const mySession = await newPeer();
         role = 'guest';
         pc.ondatachannel = function (evt) { bindChannel(evt.channel, mySession); };
         await pc.setRemoteDescription(desc);
@@ -6870,6 +7125,32 @@
         if (!pc || role !== 'host') throw new Error('먼저 방을 만들어 초대 코드를 생성하세요.');
         if (pc.signalingState !== 'have-local-offer') throw new Error('이미 응답 코드가 적용되었습니다. 방을 다시 만들어 주세요.');
         await pc.setRemoteDescription(desc);
+      }
+
+      // 실제 연결 경로 확인: 'relay'(TURN 중계) / 'direct'(직접 P2P) / ''
+      async function getConnectionPath() {
+        if (!pc) return '';
+        try {
+          const stats = await pc.getStats();
+          let pairId = '';
+          stats.forEach(function (r) {
+            if (r.type === 'transport' && r.selectedCandidatePairId) pairId = r.selectedCandidatePairId;
+          });
+          let pair = null;
+          stats.forEach(function (r) {
+            if (r.type === 'candidate-pair' && (r.id === pairId || (!pairId && r.nominated && r.state === 'succeeded'))) pair = r;
+          });
+          if (!pair) return '';
+          let local = null;
+          let remote = null;
+          stats.forEach(function (r) {
+            if (r.id === pair.localCandidateId) local = r;
+            if (r.id === pair.remoteCandidateId) remote = r;
+          });
+          return (local && local.candidateType === 'relay') || (remote && remote.candidateType === 'relay') ? 'relay' : 'direct';
+        } catch (e) {
+          return '';
+        }
       }
 
       function send(obj) {
@@ -6910,6 +7191,12 @@
         send: send,
         isConnected: isConnected,
         getRole: function () { return role; },
+        getTurnConfig: getTurnConfig,
+        saveTurnConfig: saveTurnConfig,
+        isTurnConfigured: isTurnConfigured,
+        getTurnInfo: function () { return lastTurnInfo; },
+        testRelay: testRelay,
+        getConnectionPath: getConnectionPath,
         close: close,
         on: on
       });

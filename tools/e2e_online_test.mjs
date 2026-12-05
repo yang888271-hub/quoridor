@@ -1,4 +1,5 @@
 // 사용법: node tools/e2e_online_test.mjs  (Google Chrome 설치 필요)
+//        TURN_URL=turn:<루프백이 아닌 IP>:3478 node tools/e2e_online_test.mjs  → coturn(qtest/qpass)으로 중계 전용 연결까지 검증 (Chrome은 127.0.0.1 TURN을 쓰지 않음)
 // 헤드리스 Chrome 2탭으로 실제 WebRTC 온라인 대국 E2E 검증 (CDP 직접 구동)
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -7,6 +8,7 @@ import { join } from 'node:path';
 
 const FILE = 'file:///Users/yang-eunseog/Downloads/%EC%BF%BC%EB%A6%AC%EB%8F%84/index.html';
 const PORT = 9337;
+const TURN = process.env.TURN_URL || ''; // 예: TURN_URL=turn:192.168.0.10:3478 (사용자 qtest / 비밀번호 qpass)
 const profile = mkdtempSync(join(tmpdir(), 'quoridor-e2e-'));
 const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
   '--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
@@ -63,6 +65,26 @@ try {
   const A = await openTab(FILE);
   await sleep(1500);
   await A.ev(HELPERS);
+
+  // ── TURN 중계 전용 검증 (TURN_URL 환경변수 설정 시) ──
+  if (TURN) {
+    const fill = (user, pass) => `document.getElementById('btn-online').click();
+      document.getElementById('turn-box').open = true;
+      document.getElementById('turn-url').value = ${JSON.stringify(TURN)};
+      document.getElementById('turn-user').value = '${'${user}'}';
+      document.getElementById('turn-pass').value = '${'${pass}'}';
+      document.getElementById('turn-relay-only').checked = true;
+      document.getElementById('btn-turn-test').click(); return true;`;
+    const waitFb = async () => { let fb = ''; for (let i = 0; i < 60; i++) { await sleep(250); fb = await A.ev(`return document.getElementById('turn-feedback').textContent`); if (/정상|응답 없음|실패/.test(fb)) break; } return fb; };
+    await A.ev(fill('qtest', 'wrong-pass'));
+    const bad = await waitFb();
+    check('relay test fails with wrong password', /응답 없음|실패/.test(bad), bad);
+    await A.ev(fill('qtest', 'qpass'));
+    const good = await waitFb();
+    check('relay test succeeds with correct password', /정상/.test(good), good);
+    check('settings summary shows device relay-only', /이 기기 설정.*중계 전용/.test(await A.ev(`return document.getElementById('turn-summary').textContent`)));
+    await A.ev(`document.getElementById('btn-online-close').click(); return true;`);
+  }
   await A.ev(`document.getElementById('btn-online').click(); document.getElementById('btn-online-host').click(); return true;`);
   let invite = '';
   for (let i = 0; i < 40 && !invite; i++) { await sleep(250); invite = await A.ev(`return document.getElementById('online-invite-text').value`); }
@@ -85,6 +107,11 @@ try {
     await sleep(250);
     ia = await A.ev('return __info()'); ib = await B.ev('return __info()');
     if (ia.btn === '온라인 연결됨' && ib.btn === '온라인 연결됨' && ib.turn.includes('상대')) break;
+  }
+  if (TURN) {
+    await sleep(800);
+    const pathA = await A.ev(`return document.getElementById('btn-online').title`);
+    check('connection goes through TURN relay', /중계/.test(pathA), pathA);
   }
   check('both connected', ia.btn === '온라인 연결됨' && ib.btn === '온라인 연결됨', { a: ia.btn, b: ib.btn });
   check('host sees own turn, not flipped', ia.turn === '나 차례' && !ia.flipped, ia);
