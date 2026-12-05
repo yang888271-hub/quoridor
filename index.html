@@ -367,6 +367,44 @@
       touch-action: none;
     }
 
+    /* 온라인 참가자(상단 진영) 시점: 보드를 180° 회전하고 좌표 글자만 다시 바로 세움 */
+    #board-svg.flipped {
+      transform: rotate(180deg);
+    }
+
+    #board-svg.flipped text {
+      transform-box: fill-box;
+      transform-origin: center;
+      transform: rotate(180deg);
+    }
+
+    /* 온라인 대국 */
+    .online-btn.connected {
+      background: var(--ok-soft);
+      color: var(--ok);
+      border-color: var(--ok);
+    }
+
+    .online-status {
+      font-size: 13px;
+      font-weight: 700;
+      padding: 8px 10px;
+      border-radius: var(--radius-sm);
+      background: var(--warn-soft);
+      color: var(--warn);
+    }
+
+    .online-status.ok { background: var(--ok-soft); color: var(--ok); }
+    .online-status.err { background: var(--danger-soft); color: var(--danger); }
+
+    .online-step { display: none; flex-direction: column; gap: 8px; }
+    .online-step.active { display: flex; }
+    .online-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .online-choice button { min-height: 44px; }
+    .online-row { display: flex; justify-content: flex-end; gap: 6px; }
+    .online-code { min-height: 64px; word-break: break-all; }
+    .online-note { font-size: 12px !important; color: var(--text-muted) !important; }
+
     /* 터치 기기용 2단계 벽 설치 확인 바 */
     .touch-wall-bar {
       display: none;
@@ -1343,6 +1381,7 @@
         <h1 class="panel-title">쿼리도</h1>
         <div class="header-tools">
           <button type="button" id="btn-mobile-menu" class="icon-btn mobile-only-btn" title="대국 설정 및 기보 열기">설정·기보</button>
+          <button type="button" id="btn-online" class="icon-btn online-btn" title="친구와 온라인 1:1 대국">온라인</button>
           <button type="button" id="btn-theme" class="icon-btn" title="테마 전환 (시스템/라이트/다크)">테마: 자동</button>
           <button type="button" id="btn-mute" class="icon-btn" title="효과음 켜기/끄기">소리 켜짐</button>
         </div>
@@ -1386,6 +1425,7 @@
                 <option value="2p-ai">2인 (vs AI)</option>
                 <option value="4p-ai">4인 (사람 1 + AI 3)</option>
                 <option value="2p-local">2인 (사람 vs 사람)</option>
+                <option value="2p-online">2인 (온라인 친구 대국)</option>
               </select>
             </div>
             <div class="field-item">
@@ -1498,6 +1538,48 @@
       <div class="modal-actions">
         <button type="button" id="btn-clear-records">기록 전체 삭제</button>
         <button type="button" id="btn-close-records" class="primary">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 온라인 대국 모달 (서버 없는 P2P: 초대 링크 ↔ 응답 코드 교환) -->
+  <div class="modal-backdrop" id="online-modal">
+    <div class="modal-card">
+      <h2>온라인 1:1 대국</h2>
+      <p>서버 없이 두 기기를 직접 연결합니다. <strong>초대 링크</strong>와 <strong>응답 코드</strong>를 카톡·메시지로 한 번씩 주고받으면 바로 대국이 시작됩니다.</p>
+      <div class="online-status" id="online-status">연결되지 않음</div>
+
+      <div class="online-step" id="online-step-choose">
+        <div class="online-choice">
+          <button type="button" id="btn-online-host" class="primary">방 만들기 (초대하기)</button>
+          <button type="button" id="btn-online-join">초대받은 코드로 참가</button>
+        </div>
+        <p class="online-note">방장은 하단(선/후공은 대국 설정의 "선공 선택"을 따름), 참가자 화면은 자기 말이 아래로 오도록 보드가 뒤집혀 표시됩니다.</p>
+      </div>
+
+      <div class="online-step" id="online-step-host">
+        <h3>① 이 초대 링크를 상대에게 보내세요</h3>
+        <textarea id="online-invite-text" class="notation-textarea online-code" readonly placeholder="초대 코드 생성 중…"></textarea>
+        <div class="online-row"><button type="button" id="btn-online-share-invite">링크 보내기 / 복사</button></div>
+        <h3>② 상대가 보내준 응답 코드를 붙여넣고 연결하세요</h3>
+        <textarea id="online-answer-input" class="notation-textarea online-code" placeholder="응답 코드 붙여넣기 (Q1…)"></textarea>
+        <div class="online-row"><button type="button" id="btn-online-connect" class="primary">연결하기</button></div>
+      </div>
+
+      <div class="online-step" id="online-step-join">
+        <h3>① 받은 초대 링크(또는 코드)를 붙여넣으세요</h3>
+        <textarea id="online-join-input" class="notation-textarea online-code" placeholder="https://…#join=Q1… 또는 Q1…"></textarea>
+        <div class="online-row"><button type="button" id="btn-online-make-answer" class="primary">응답 코드 만들기</button></div>
+        <h3>② 이 응답 코드를 방장에게 보내세요</h3>
+        <textarea id="online-answer-text" class="notation-textarea online-code" readonly placeholder="응답 코드가 여기에 표시됩니다"></textarea>
+        <div class="online-row"><button type="button" id="btn-online-share-answer">응답 코드 보내기 / 복사</button></div>
+        <p class="online-note">방장이 코드를 붙여넣으면 자동으로 연결되어 대국이 시작됩니다. 이 창을 닫지 말고 기다려 주세요.</p>
+      </div>
+
+      <div class="modal-actions">
+        <button type="button" id="btn-online-back">처음으로</button>
+        <button type="button" id="btn-online-disconnect">연결 끊기</button>
+        <button type="button" id="btn-online-close" class="primary">닫기</button>
       </div>
     </div>
   </div>
@@ -4107,7 +4189,7 @@
     /* ============================================================================
      * SECTION 3: UI (반응형 SVG 나무 보드, 애니메이션, 힌트·형세 바, 리플레이·분석, 저장소)
      * ============================================================================ */
-    function createUI(Engine, AIManager, AudioSys) {
+    function createUI(Engine, AIManager, AudioSys, Online) {
       const SVG_NS = 'http://www.w3.org/2000/svg';
       const STORAGE_ACTIVE_KEY = 'quoridor_active_game_v1';
       const STORAGE_RECORDS_KEY = 'quoridor_finished_records_v1';
@@ -4132,7 +4214,7 @@
       let stateStack = [];
       let stackIndex = 0;
       let gameConfig = {
-        modeKey: '2p-ai',     // '2p-ai' | '4p-ai' | '2p-local'
+        modeKey: '2p-ai',     // '2p-ai' | '4p-ai' | '2p-local' | '2p-online'
         difficulty: 'medium', // 'easy' | 'medium' | 'hard'
         firstOption: 'human', // 'human' | 'ai' | 'random'
         humanPlayer: 0,
@@ -4149,6 +4231,11 @@
       let hintData = null;        // { move, notation }
       let showPaths = false;
       let themePref = 'auto';     // 'auto' | 'light' | 'dark'
+
+      // 온라인 대국 상태 (방장 = P0 진영, 참가자 = P1 진영)
+      let onlineSeat = 0;
+      let onlinePeerLost = false;
+      let boardFlipped = false;
 
       // 비동기 작업 제어
       let aiTaskToken = 0;
@@ -4229,6 +4316,35 @@
       const ioFeedback = document.getElementById('io-feedback');
       const savedGamesList = document.getElementById('saved-games-list');
       const helpModal = document.getElementById('help-modal');
+      const onlineModal = document.getElementById('online-modal');
+      const onlineStatus = document.getElementById('online-status');
+      const btnOnline = document.getElementById('btn-online');
+      const onlineInviteText = document.getElementById('online-invite-text');
+      const onlineAnswerInput = document.getElementById('online-answer-input');
+      const onlineJoinInput = document.getElementById('online-join-input');
+      const onlineAnswerText = document.getElementById('online-answer-text');
+      const DEPLOY_URL = 'https://yang888271-hub.github.io/quoridor/';
+
+      function isOnlineMode() {
+        return gameConfig.modeKey === '2p-online';
+      }
+
+      // 모드별 플레이어 이름 (온라인은 내 진영 기준, seat 미지정 시 리플레이용 중립 이름)
+      function namesFor(modeKey, seat) {
+        if (modeKey === '2p-local') return ['사람 1 (하단)', '사람 2 (상단)'];
+        if (modeKey === '2p-online') {
+          if (seat === 0) return ['나', '상대'];
+          if (seat === 1) return ['상대', '나'];
+          return ['방장', '참가자'];
+        }
+        if (modeKey === '4p-ai') return ['나 (하단)', 'AI 1 (좌측)', 'AI 2 (상단)', 'AI 3 (우측)'];
+        return ['나 (하단)', 'AI (상단)'];
+      }
+
+      function setBoardFlipped(flag) {
+        boardFlipped = !!flag;
+        svg.classList.toggle('flipped', boardFlipped);
+      }
 
       function activeState() {
         return isReplayMode ? replayStates[replayIdx] : stateStack[stackIndex];
@@ -4634,7 +4750,7 @@
           const badgeW = 78;
           const badgeH = 23;
           const bx = Math.max(42, Math.min(SVG_SIZE - 42 - badgeW, ic.ix - badgeW / 2));
-          const by = ic.iy > 105 ? ic.iy - 42 : ic.iy + 18;
+          const by = badgeY(ic.iy);
 
           layerPreview.appendChild(svgEl('rect', {
             x: bx, y: by, width: badgeW, height: badgeH, rx: 6,
@@ -4656,7 +4772,7 @@
           const badgeW = 104;
           const badgeH = 23;
           const bx = Math.max(42, Math.min(SVG_SIZE - 42 - badgeW, ic.ix - badgeW / 2));
-          const by = ic.iy > 105 ? ic.iy - 42 : ic.iy + 18;
+          const by = badgeY(ic.iy);
 
           layerPreview.appendChild(svgEl('rect', {
             x: bx, y: by, width: badgeW, height: badgeH, rx: 6,
@@ -4674,6 +4790,12 @@
           txt.textContent = labelStr;
           layerPreview.appendChild(txt);
         }
+      }
+
+      // 벽 미리보기 배지를 손가락(화면 기준) 위쪽에 배치 — 보드가 뒤집혀 있으면 반대 방향으로 계산
+      function badgeY(iy) {
+        if (boardFlipped) return iy < SVG_SIZE - 105 ? iy + 19 : iy - 42;
+        return iy > 105 ? iy - 42 : iy + 18;
       }
 
       function renderTouchWallBar(state) {
@@ -4750,9 +4872,12 @@
           turnText.textContent = state.players[cur].name + ' 차례';
         }
 
-        const busy = isAIThinking || isHintThinking || isAnalyzing;
+        const waitingRemote = isOnlineMode() && !isReplayMode && state.winner === null &&
+          state.currentPlayer !== gameConfig.humanPlayer && Online.isConnected();
+        const busy = isAIThinking || isHintThinking || isAnalyzing || waitingRemote;
         thinkingBadge.classList.toggle('active', busy);
         if (isAnalyzing) thinkingLabel.textContent = '기보 분석 중…';
+        else if (waitingRemote) thinkingLabel.textContent = '상대 생각 중…';
         else if (isHintThinking) thinkingLabel.textContent = '힌트 계산 중…';
         else thinkingLabel.textContent = '생각 중…';
 
@@ -4810,12 +4935,15 @@
           state.winner !== null ||
           isAIThinking ||
           isHintThinking ||
+          isOnlineMode() ||
           !isPlayerHuman(state, state.currentPlayer);
 
         const sourceStates = isReplayMode ? replayStates : stateStack;
         const maxPly = isReplayMode ? replayStates.length - 1 : stackIndex;
         btnEnterReplay.disabled = isReplayMode || maxPly <= 0;
-        selectDiff.disabled = gameConfig.modeKey === '2p-local';
+        selectDiff.disabled = gameConfig.modeKey === '2p-local' || isOnlineMode();
+        btnOnline.classList.toggle('connected', Online.isConnected());
+        btnOnline.textContent = Online.isConnected() ? '온라인 연결됨' : '온라인';
 
         // 기보 목록 렌더링 (클릭 시 해당 수로 리플레이 이동 가능, 분석 배지 지원)
         const historySource = sourceStates[isReplayMode ? replayStates.length - 1 : stackIndex].history;
@@ -4893,6 +5021,20 @@
           feedbackMsg.className = 'feedback-msg';
           return;
         }
+        if (isOnlineMode()) {
+          if (!Online.isConnected()) {
+            feedbackMsg.textContent = onlinePeerLost
+              ? '상대와의 연결이 끊겼습니다 — [온라인] 버튼으로 다시 연결하거나 다른 모드로 새 게임을 시작하세요'
+              : '온라인 연결 대기 중 — [온라인] 버튼에서 초대/참가를 진행하세요';
+            feedbackMsg.className = 'feedback-msg error';
+            return;
+          }
+          if (state.currentPlayer !== gameConfig.humanPlayer) {
+            feedbackMsg.textContent = '상대의 수를 기다리는 중입니다…';
+            feedbackMsg.className = 'feedback-msg';
+            return;
+          }
+        }
         const activeWall = pendingTouchWall || hoverWall;
         if (activeWall) {
           const n = Engine.moveToNotation(activeWall);
@@ -4928,10 +5070,12 @@
       function clientToSvg(evt) {
         const rect = svg.getBoundingClientRect();
         if (!rect.width || !rect.height) return null;
-        return {
-          sx: ((evt.clientX - rect.left) / rect.width) * SVG_SIZE,
-          sy: ((evt.clientY - rect.top) / rect.height) * SVG_SIZE
-        };
+        const sx = ((evt.clientX - rect.left) / rect.width) * SVG_SIZE;
+        const sy = ((evt.clientY - rect.top) / rect.height) * SVG_SIZE;
+        // 180° 회전된 보드(온라인 참가자 시점)는 화면 좌표를 보드 좌표로 역변환
+        return boardFlipped
+          ? { sx: SVG_SIZE - sx, sy: SVG_SIZE - sy }
+          : { sx: sx, sy: sy };
       }
 
       function resolvePointer(sx, sy, state) {
@@ -5027,9 +5171,14 @@
       }
 
       // 착수 실행 및 AI 연속 응수 스케줄링
-      function commitMove(move) {
+      function commitMove(move, fromRemote) {
         const curState = stateStack[stackIndex];
         const nextState = Engine.applyMove(curState, move);
+
+        // 온라인: 내가 둔 수는 상대에게 전송 (i = 이 수 직전까지의 기보 길이, 동기화 검증용)
+        if (isOnlineMode() && !fromRemote && curState.currentPlayer === gameConfig.humanPlayer) {
+          Online.send({ t: 'mv', i: curState.history.length, n: nextState.lastMove.notation });
+        }
 
         // Redo 가지 정리 후 새 상태 추가
         if (stackIndex < stateStack.length - 1) {
@@ -5065,6 +5214,9 @@
       function handleGameFinished(finalState) {
         isAIThinking = false;
         const humanWon = gameConfig.modeKey === '2p-local' || finalState.winner === gameConfig.humanPlayer;
+        const onlineNote = isOnlineMode()
+          ? (Online.isConnected() ? ' · "새 게임(N)"을 누르면 같은 상대와 바로 재대국합니다.' : '')
+          : '';
         if (humanWon) AudioSys.playWin();
         else AudioSys.playLose();
 
@@ -5081,7 +5233,7 @@
           winTitle.textContent = humanWon ? '축하합니다! 승리했습니다!' : winner.name + ' 승리 (패배)';
         }
         winDesc.textContent =
-          '총 ' + finalState.turnCount + '수 진행 · "수 분석 보기"를 누르면 매 수 형세 변화와 실수 구간을 확인할 수 있습니다.';
+          '총 ' + finalState.turnCount + '수 진행 · "수 분석 보기"를 누르면 매 수 형세 변화와 실수 구간을 확인할 수 있습니다.' + onlineNote;
         winModal.classList.add('open');
         renderPanel();
       }
@@ -5089,7 +5241,8 @@
       function maybeScheduleAITurn() {
         const state = stateStack[stackIndex];
         if (isReplayMode || !state || state.winner !== null) return;
-        if (isPlayerHuman(state, state.currentPlayer)) {
+        if (isPlayerHuman(state, state.currentPlayer) || isOnlineMode()) {
+          // 온라인 상대 차례에는 AI를 돌리지 않고 상대의 수(DataChannel 메시지)를 기다림
           isAIThinking = false;
           renderPanel();
           renderDynamicBoard(false);
@@ -5124,7 +5277,7 @@
 
       // 무르기(Z) 및 다시하기(Shift+Z / Y) — 내 수 + AI 수를 한 묶음으로 복원
       function findUndoTargetIndex() {
-        if (stackIndex <= 0) return -1;
+        if (stackIndex <= 0 || isOnlineMode()) return -1; // 온라인 대국은 무르기 불가
         if (gameConfig.modeKey === '2p-local') return stackIndex - 1;
 
         for (let i = stackIndex - 1; i >= 0; i--) {
@@ -5136,7 +5289,7 @@
       }
 
       function findRedoTargetIndex() {
-        if (stackIndex >= stateStack.length - 1) return -1;
+        if (stackIndex >= stateStack.length - 1 || isOnlineMode()) return -1;
         if (gameConfig.modeKey === '2p-local') return stackIndex + 1;
 
         for (let i = stackIndex + 1; i < stateStack.length; i++) {
@@ -5199,7 +5352,7 @@
       function requestHint() {
         const state = activeState();
         if (isReplayMode || !state || state.winner !== null || isAIThinking || isHintThinking) return;
-        if (!isPlayerHuman(state, state.currentPlayer)) return;
+        if (!isPlayerHuman(state, state.currentPlayer) || isOnlineMode()) return; // 온라인 대국은 공정성을 위해 힌트 불가
 
         const token = ++aiTaskToken;
         isHintThinking = true;
@@ -5224,6 +5377,266 @@
         });
       }
 
+      /* ---------------- 온라인 대국 컨트롤러 ---------------- */
+      function setOnlineStatus(text, kind) {
+        onlineStatus.textContent = text;
+        onlineStatus.className = 'online-status' + (kind ? ' ' + kind : '');
+      }
+
+      function showOnlineStep(step) {
+        ['choose', 'host', 'join'].forEach(function (name) {
+          document.getElementById('online-step-' + name).classList.toggle('active', name === step);
+        });
+      }
+
+      function openOnlineModal(step) {
+        closeMobileDrawer();
+        if (Online.isConnected()) {
+          setOnlineStatus('연결됨 — ' + (onlineSeat === 0 ? '방장' : '참가자') + '로 대국 중입니다.', 'ok');
+          showOnlineStep(null);
+        } else if (step) {
+          showOnlineStep(step);
+        } else if (!Online.getRole()) {
+          setOnlineStatus(Online.isSupported() ? '연결되지 않음' : '이 브라우저는 온라인 대국(WebRTC)을 지원하지 않습니다.', Online.isSupported() ? '' : 'err');
+          showOnlineStep('choose');
+        }
+        onlineModal.classList.add('open');
+      }
+
+      function closeOnlineModal() {
+        onlineModal.classList.remove('open');
+        selectMode.value = gameConfig.modeKey; // 연결 없이 닫으면 모드 선택 표시를 현재 대국으로 되돌림
+      }
+
+      function inviteLinkFor(code) {
+        const isWeb = /^https?:$/.test(window.location.protocol);
+        const base = isWeb ? window.location.origin + window.location.pathname : DEPLOY_URL;
+        return base + '#join=' + code; // 해시(#)는 서버로 전송되지 않음
+      }
+
+      function shareText(text, title, okMsg) {
+        if (!text) return;
+        if (navigator.share && /iPhone|iPad|Android/i.test(navigator.userAgent)) {
+          navigator.share({ title: title, text: text }).catch(function () {});
+          return;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            setOnlineStatus(okMsg, 'ok');
+          }).catch(function () {
+            setOnlineStatus('자동 복사가 막혀 있습니다. 코드 칸을 길게 눌러 직접 복사하세요.', 'err');
+          });
+        } else {
+          setOnlineStatus('코드 칸을 길게 눌러 직접 복사하세요.', '');
+        }
+      }
+
+      function hostCreateInvite() {
+        showOnlineStep('host');
+        onlineInviteText.value = '';
+        onlineAnswerInput.value = '';
+        setOnlineStatus('초대 코드 생성 중… (네트워크 경로 탐색에 최대 몇 초 걸립니다)', '');
+        Online.createInvite().then(function (code) {
+          onlineInviteText.value = '쿼리도 온라인 대국 초대: ' + inviteLinkFor(code);
+          setOnlineStatus('① 초대 링크를 상대에게 보내고, ② 상대의 응답 코드를 아래에 붙여넣으세요.', '');
+        }).catch(function (err) {
+          setOnlineStatus('초대 코드 생성 실패: ' + (err && err.message ? err.message : err), 'err');
+        });
+      }
+
+      function hostConnect() {
+        setOnlineStatus('연결 중…', '');
+        Online.acceptAnswer(onlineAnswerInput.value).then(function () {
+          setOnlineStatus('연결 중… (몇 초 이상 걸리면 두 기기가 같은 Wi-Fi인지 확인해 보세요)', '');
+        }).catch(function (err) {
+          setOnlineStatus('연결 실패: ' + (err && err.message ? err.message : err), 'err');
+        });
+      }
+
+      function guestMakeAnswer() {
+        const raw = onlineJoinInput.value;
+        if (!Online.extractCode(raw)) {
+          setOnlineStatus('초대 링크 또는 코드(Q1…)를 붙여넣어 주세요.', 'err');
+          return;
+        }
+        onlineAnswerText.value = '';
+        setOnlineStatus('응답 코드 생성 중…', '');
+        Online.acceptInvite(raw).then(function (code) {
+          onlineAnswerText.value = code;
+          setOnlineStatus('② 응답 코드를 방장에게 보내세요. 방장이 붙여넣으면 자동으로 연결됩니다.', '');
+        }).catch(function (err) {
+          setOnlineStatus('응답 코드 생성 실패: ' + (err && err.message ? err.message : err), 'err');
+        });
+      }
+
+      // 온라인 새 대국 (양쪽 모두 같은 firstPlayer로 동일한 초기 국면 생성)
+      function startOnlineGame(firstPlayer, notifyPeer) {
+        stopReplayAuto();
+        isReplayMode = false;
+        analysisReport = null;
+        aiTaskToken++;
+        AIManager.cancelPending();
+        isAIThinking = false;
+        isHintThinking = false;
+        hintData = null;
+        hoverCell = null;
+        hoverWall = null;
+        pendingTouchWall = null;
+        onlinePeerLost = false;
+        winModal.classList.remove('open');
+        closeMobileDrawer();
+
+        gameConfig = {
+          modeKey: '2p-online',
+          difficulty: selectDiff.value,
+          firstOption: selectFirst.value,
+          humanPlayer: onlineSeat,
+          actualFirst: firstPlayer,
+          recordedFinish: false
+        };
+        selectMode.value = '2p-online';
+        setBoardFlipped(onlineSeat === 1);
+
+        const initSt = Engine.createInitialState({
+          mode: 2,
+          firstPlayer: firstPlayer,
+          playerNames: namesFor('2p-online', onlineSeat)
+        });
+        stateStack = [initSt];
+        stackIndex = 0;
+        renderedWallCount = 0;
+
+        if (notifyPeer) Online.send({ t: 'new', first: firstPlayer });
+
+        rebuildGoalMarkersAndPawns(initSt, true);
+        saveActiveGameToStorage();
+        renderPanel();
+        renderDynamicBoard(false);
+      }
+
+      // 방장이 기준 기보를 보내 양쪽 국면을 강제로 일치시킴
+      function applyOnlineSync(first, moves) {
+        try {
+          let cur = Engine.createInitialState({
+            mode: 2,
+            firstPlayer: first,
+            playerNames: namesFor('2p-online', onlineSeat)
+          });
+          const rebuilt = [cur];
+          for (let i = 0; i < moves.length; i++) {
+            cur = Engine.applyMove(cur, moves[i]);
+            rebuilt.push(cur);
+          }
+          if (isReplayMode) exitReplay();
+          gameConfig.modeKey = '2p-online';
+          gameConfig.actualFirst = first;
+          gameConfig.humanPlayer = onlineSeat;
+          stateStack = rebuilt;
+          stackIndex = rebuilt.length - 1;
+          renderedWallCount = cur.walls.length;
+          rebuildGoalMarkersAndPawns(cur, true);
+          saveActiveGameToStorage();
+          renderPanel();
+          renderDynamicBoard(false);
+          if (cur.winner !== null) handleGameFinished(cur);
+        } catch (e) {}
+      }
+
+      function sendOnlineSync() {
+        const top = stateStack[stateStack.length - 1];
+        Online.send({
+          t: 'sync',
+          first: gameConfig.actualFirst,
+          moves: top.history.map(function (h) { return h.notation; })
+        });
+      }
+
+      function requestOnlineResync() {
+        if (onlineSeat === 0) sendOnlineSync();
+        else Online.send({ t: 'syncReq' });
+      }
+
+      function handleRemoteMove(msg) {
+        if (!isOnlineMode()) return;
+        if (isReplayMode) exitReplay();
+        stackIndex = stateStack.length - 1;
+        const top = stateStack[stackIndex];
+        const move = Engine.notationToMove(String(msg.n || ''));
+        if (
+          !move ||
+          msg.i !== top.history.length ||
+          top.winner !== null ||
+          top.currentPlayer === gameConfig.humanPlayer
+        ) {
+          requestOnlineResync();
+          return;
+        }
+        try {
+          commitMove(move, true);
+        } catch (e) {
+          requestOnlineResync();
+        }
+      }
+
+      function bindOnlineTransport() {
+        Online.on({
+          open: function (role) {
+            onlineSeat = role === 'host' ? 0 : 1;
+            onlinePeerLost = false;
+            setOnlineStatus('연결 성공! 대국을 시작합니다.', 'ok');
+            showOnlineStep(null);
+            setTimeout(function () { onlineModal.classList.remove('open'); }, 700);
+            if (role === 'host') {
+              Online.send({ t: 'hello', v: 1 });
+              const fo = selectFirst.value;
+              const first = fo === 'ai' ? 1 : fo === 'random' ? Math.floor(Math.random() * 2) : 0;
+              startOnlineGame(first, true);
+            } else {
+              renderPanel();
+            }
+          },
+          message: function (msg) {
+            if (msg.t === 'new' && (msg.first === 0 || msg.first === 1)) {
+              startOnlineGame(msg.first, false);
+            } else if (msg.t === 'mv') {
+              handleRemoteMove(msg);
+            } else if (msg.t === 'syncReq' && onlineSeat === 0) {
+              sendOnlineSync();
+            } else if (msg.t === 'sync' && Array.isArray(msg.moves) && (msg.first === 0 || msg.first === 1)) {
+              applyOnlineSync(msg.first, msg.moves);
+            } else if (msg.t === 'bye') {
+              onlinePeerLost = true;
+              Online.close(true);
+              renderPanel();
+            }
+          },
+          close: function (reason) {
+            if (reason === 'local') return;
+            onlinePeerLost = true;
+            setOnlineStatus(reason === 'failed'
+              ? '연결 실패 — 두 기기 중 하나가 모바일 데이터(LTE/5G)면 직접 연결이 막힐 수 있습니다. 같은 Wi-Fi에서 다시 시도해 보세요.'
+              : '상대와의 연결이 끊겼습니다.', 'err');
+            showOnlineStep('choose');
+            renderPanel();
+          }
+        });
+      }
+
+      // 초대 링크(#join=…)로 열렸으면 참가 화면을 바로 열고 응답 코드 자동 생성
+      function handleJoinLinkOnLoad() {
+        const hash = window.location.hash || '';
+        const idx = hash.indexOf('join=');
+        if (idx < 0) return;
+        const code = Online.extractCode(hash.slice(idx + 5));
+        try {
+          history.replaceState(null, '', window.location.pathname + window.location.search);
+        } catch (e) {}
+        if (!code) return;
+        openOnlineModal('join');
+        onlineJoinInput.value = code;
+        guestMakeAnswer();
+      }
+
       // 새 게임 시작
       function startNewGame() {
         stopReplayAuto();
@@ -5245,6 +5658,26 @@
         const firstOption = selectFirst.value;
         const modeNum = modeKey === '4p-ai' ? 4 : 2;
 
+        if (modeKey === '2p-online') {
+          if (Online.isConnected()) {
+            // 연결된 상대와 재대국: "선공 선택" 기준 (내가 선공 / 상대 선공 / 무작위)
+            const first = firstOption === 'ai'
+              ? 1 - onlineSeat
+              : firstOption === 'random' ? Math.floor(Math.random() * 2) : onlineSeat;
+            startOnlineGame(first, true);
+          } else {
+            openOnlineModal();
+          }
+          return;
+        }
+        // 온라인 외 모드로 전환하면 기존 연결 종료
+        if (Online.isConnected() || Online.getRole()) {
+          Online.send({ t: 'bye' });
+          Online.close(true);
+        }
+        onlinePeerLost = false;
+        setBoardFlipped(false);
+
         let firstPlayer = 0;
         if (firstOption === 'ai') {
           firstPlayer = 1;
@@ -5252,11 +5685,7 @@
           firstPlayer = Math.floor(Math.random() * modeNum);
         }
 
-        const names = modeKey === '2p-local'
-          ? ['사람 1 (하단)', '사람 2 (상단)']
-          : modeNum === 4
-            ? ['나 (하단)', 'AI 1 (좌측)', 'AI 2 (상단)', 'AI 3 (우측)']
-            : ['나 (하단)', 'AI (상단)'];
+        const names = namesFor(modeKey);
 
         gameConfig = {
           modeKey: modeKey,
@@ -5505,11 +5934,7 @@
         }
 
         const modeNum = modeKey === '4p-ai' ? 4 : 2;
-        const names = modeKey === '2p-local'
-          ? ['사람 1 (하단)', '사람 2 (상단)']
-          : modeNum === 4
-            ? ['나 (하단)', 'AI 1 (좌측)', 'AI 2 (상단)', 'AI 3 (우측)']
-            : ['나 (하단)', 'AI (상단)'];
+        const names = namesFor(modeKey);
 
         const tokens = text
           .replace(/\d+\./g, ' ')
@@ -5556,12 +5981,13 @@
           if (!data || !data.gameConfig || !Array.isArray(data.allNotations)) return false;
 
           const cfg = data.gameConfig;
+          // 온라인 대국은 새로고침 시 P2P 연결이 사라지므로 같은 국면을 로컬 2인 대국으로 이어서 복원
+          if (cfg.modeKey === '2p-online') {
+            cfg.modeKey = '2p-local';
+            cfg.humanPlayer = 0;
+          }
           const modeNum = cfg.modeKey === '4p-ai' ? 4 : 2;
-          const names = cfg.modeKey === '2p-local'
-            ? ['사람 1 (하단)', '사람 2 (상단)']
-            : modeNum === 4
-              ? ['나 (하단)', 'AI 1 (좌측)', 'AI 2 (상단)', 'AI 3 (우측)']
-              : ['나 (하단)', 'AI (상단)'];
+          const names = namesFor(cfg.modeKey);
 
           let cur = Engine.createInitialState({
             mode: modeNum,
@@ -5613,9 +6039,10 @@
 
           const modeLabel =
             gameConfig.modeKey === '4p-ai' ? '4인 (vs AI 3)' :
-            gameConfig.modeKey === '2p-local' ? '2인 로컬' : '2인 (vs AI)';
+            gameConfig.modeKey === '2p-local' ? '2인 로컬' :
+            gameConfig.modeKey === '2p-online' ? '2인 온라인' : '2인 (vs AI)';
           const diffLabel =
-            gameConfig.modeKey === '2p-local' ? '-' :
+            gameConfig.modeKey === '2p-local' || gameConfig.modeKey === '2p-online' ? '-' :
             gameConfig.difficulty === 'easy' ? '쉬움' :
             gameConfig.difficulty === 'hard' ? '어려움' : '보통';
           const resultLabel = gameConfig.modeKey === '2p-local'
@@ -6150,6 +6577,38 @@
         });
 
         // 도움말 모달
+        btnOnline.addEventListener('click', function () { openOnlineModal(); });
+        document.getElementById('btn-online-host').addEventListener('click', hostCreateInvite);
+        document.getElementById('btn-online-join').addEventListener('click', function () {
+          showOnlineStep('join');
+          setOnlineStatus('받은 초대 링크(또는 코드)를 붙여넣고 [응답 코드 만들기]를 누르세요.', '');
+        });
+        document.getElementById('btn-online-connect').addEventListener('click', hostConnect);
+        document.getElementById('btn-online-make-answer').addEventListener('click', guestMakeAnswer);
+        document.getElementById('btn-online-share-invite').addEventListener('click', function () {
+          shareText(onlineInviteText.value, '쿼리도 온라인 대국 초대', '초대 링크를 복사했습니다. 상대에게 붙여넣어 보내세요.');
+        });
+        document.getElementById('btn-online-share-answer').addEventListener('click', function () {
+          shareText(onlineAnswerText.value, '쿼리도 응답 코드', '응답 코드를 복사했습니다. 방장에게 붙여넣어 보내세요.');
+        });
+        document.getElementById('btn-online-back').addEventListener('click', function () {
+          if (!Online.isConnected()) Online.close(true);
+          openOnlineModal();
+          if (!Online.isConnected()) {
+            setOnlineStatus('연결되지 않음', '');
+            showOnlineStep('choose');
+          }
+        });
+        document.getElementById('btn-online-disconnect').addEventListener('click', function () {
+          if (Online.isConnected()) Online.send({ t: 'bye' });
+          Online.close(true);
+          onlinePeerLost = isOnlineMode();
+          setOnlineStatus('연결을 끊었습니다.', '');
+          showOnlineStep('choose');
+          renderPanel();
+        });
+        document.getElementById('btn-online-close').addEventListener('click', closeOnlineModal);
+
         document.getElementById('btn-help').addEventListener('click', function () {
           closeMobileDrawer();
           helpModal.classList.add('open');
@@ -6158,7 +6617,7 @@
           helpModal.classList.remove('open');
         });
 
-        [winModal, recordsModal, helpModal].forEach(function (m) {
+        [winModal, recordsModal, helpModal, onlineModal].forEach(function (m) {
           m.addEventListener('click', function (e) {
             if (e.target === m) m.classList.remove('open');
           });
@@ -6170,11 +6629,13 @@
           if (tag === 'textarea' || tag === 'input' || tag === 'select') return;
           if (evt.metaKey || evt.ctrlKey || evt.altKey) return;
 
-          if (winModal.classList.contains('open') || recordsModal.classList.contains('open') || helpModal.classList.contains('open')) {
+          if (winModal.classList.contains('open') || recordsModal.classList.contains('open') ||
+            helpModal.classList.contains('open') || onlineModal.classList.contains('open')) {
             if (evt.code === 'Escape') {
               winModal.classList.remove('open');
               recordsModal.classList.remove('open');
               helpModal.classList.remove('open');
+              onlineModal.classList.remove('open');
             }
             return;
           }
@@ -6231,12 +6692,227 @@
         initBoardLayers();
         bindEvents();
 
+        bindOnlineTransport();
         if (!restoreActiveGameFromStorage()) {
           startNewGame();
         }
+        handleJoinLinkOnLoad();
       }
 
       return Object.freeze({ init: init });
+    }
+
+    /* ============================================================================
+     * SECTION 6: ONLINE (서버 없는 1:1 온라인 대국 — WebRTC DataChannel P2P)
+     * - 외부 라이브러리 0개: 브라우저 내장 RTCPeerConnection만 사용
+     * - 시그널링 서버 대신 "초대 링크 ↔ 응답 코드" 2단계 수동 교환 (카톡·메시지 등으로 전달)
+     * - 공용 STUN 주소만 NAT 통과용으로 참조 (데이터는 두 기기 간 직접 P2P 전송)
+     * - 코드 형식: 'Q1z' + base64url(deflate-raw(JSON)) / 압축 미지원 브라우저는 'Q1p' + base64url(JSON)
+     * ============================================================================ */
+    function createOnline() {
+      const ICE_SERVERS = [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+        { urls: 'stun:stun.cloudflare.com:3478' }
+      ];
+      const ICE_GATHER_TIMEOUT_MS = 3500;
+
+      let pc = null;
+      let dc = null;
+      let role = null; // 'host' | 'guest'
+      let handlers = {};
+      let sessionId = 0;
+
+      function isSupported() {
+        return typeof RTCPeerConnection !== 'undefined';
+      }
+
+      function bytesToB64url(bytes) {
+        let bin = '';
+        const CHUNK = 0x8000;
+        for (let i = 0; i < bytes.length; i += CHUNK) {
+          bin += String.fromCharCode.apply(null, bytes.subarray(i, i + CHUNK));
+        }
+        return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      }
+
+      function b64urlToBytes(str) {
+        let s = str.replace(/-/g, '+').replace(/_/g, '/');
+        while (s.length % 4) s += '=';
+        const bin = atob(s);
+        const out = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+        return out;
+      }
+
+      async function pipeBytes(bytes, stream) {
+        const resp = new Response(new Blob([bytes]).stream().pipeThrough(stream));
+        return new Uint8Array(await resp.arrayBuffer());
+      }
+
+      async function encodeDescription(desc) {
+        const json = JSON.stringify({ t: desc.type, s: desc.sdp });
+        const raw = new TextEncoder().encode(json);
+        if (typeof CompressionStream !== 'undefined') {
+          try {
+            return 'Q1z' + bytesToB64url(await pipeBytes(raw, new CompressionStream('deflate-raw')));
+          } catch (e) {}
+        }
+        return 'Q1p' + bytesToB64url(raw);
+      }
+
+      // 링크 전체(…#join=CODE) 또는 코드만 붙여넣어도 인식
+      function extractCode(text) {
+        const s = String(text || '').trim();
+        const m = s.match(/Q1[zp][A-Za-z0-9_-]+/);
+        return m ? m[0] : '';
+      }
+
+      async function decodeDescription(text) {
+        const code = extractCode(text);
+        if (!code) throw new Error('코드 형식이 올바르지 않습니다.');
+        let bytes = b64urlToBytes(code.slice(3));
+        if (code[2] === 'z') {
+          if (typeof DecompressionStream === 'undefined') {
+            throw new Error('이 브라우저는 압축 코드를 해석할 수 없습니다. 최신 Safari/Chrome을 사용하세요.');
+          }
+          bytes = await pipeBytes(bytes, new DecompressionStream('deflate-raw'));
+        }
+        const obj = JSON.parse(new TextDecoder().decode(bytes));
+        if (!obj || (obj.t !== 'offer' && obj.t !== 'answer') || typeof obj.s !== 'string') {
+          throw new Error('코드 내용이 올바르지 않습니다.');
+        }
+        return { type: obj.t, sdp: obj.s };
+      }
+
+      // 트리클 없는(non-trickle) ICE: 후보 수집 완료(또는 시간 초과)까지 기다린 뒤 SDP 한 번에 전달
+      function waitIceGathering(conn) {
+        return new Promise(function (resolve) {
+          if (conn.iceGatheringState === 'complete') { resolve(); return; }
+          const timer = setTimeout(done, ICE_GATHER_TIMEOUT_MS);
+          function done() {
+            clearTimeout(timer);
+            conn.removeEventListener('icegatheringstatechange', check);
+            resolve();
+          }
+          function check() {
+            if (conn.iceGatheringState === 'complete') done();
+          }
+          conn.addEventListener('icegatheringstatechange', check);
+        });
+      }
+
+      function emit(name, arg) {
+        if (typeof handlers[name] === 'function') {
+          try { handlers[name](arg); } catch (e) {}
+        }
+      }
+
+      function bindChannel(ch, mySession) {
+        dc = ch;
+        ch.onopen = function () {
+          if (mySession === sessionId) emit('open', role);
+        };
+        ch.onclose = function () {
+          if (mySession === sessionId) emit('close', 'channel');
+        };
+        ch.onmessage = function (evt) {
+          if (mySession !== sessionId) return;
+          let msg = null;
+          try { msg = JSON.parse(evt.data); } catch (e) { return; }
+          if (msg && typeof msg.t === 'string') emit('message', msg);
+        };
+      }
+
+      function newPeer() {
+        close(true);
+        sessionId++;
+        const mySession = sessionId;
+        pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+        pc.onconnectionstatechange = function () {
+          if (mySession !== sessionId || !pc) return;
+          emit('state', pc.connectionState);
+          if (pc.connectionState === 'failed') emit('close', 'failed');
+        };
+        return mySession;
+      }
+
+      // 방장: 초대 코드(offer) 생성
+      async function createInvite() {
+        if (!isSupported()) throw new Error('이 브라우저는 WebRTC를 지원하지 않습니다.');
+        const mySession = newPeer();
+        role = 'host';
+        bindChannel(pc.createDataChannel('quoridor', { ordered: true }), mySession);
+        await pc.setLocalDescription(await pc.createOffer());
+        await waitIceGathering(pc);
+        if (mySession !== sessionId) throw new Error('취소되었습니다.');
+        return encodeDescription(pc.localDescription);
+      }
+
+      // 참가자: 초대 코드를 받아 응답 코드(answer) 생성
+      async function acceptInvite(text) {
+        if (!isSupported()) throw new Error('이 브라우저는 WebRTC를 지원하지 않습니다.');
+        const desc = await decodeDescription(text);
+        if (desc.type !== 'offer') throw new Error('초대 코드가 아닙니다 (응답 코드를 붙여넣었는지 확인하세요).');
+        const mySession = newPeer();
+        role = 'guest';
+        pc.ondatachannel = function (evt) { bindChannel(evt.channel, mySession); };
+        await pc.setRemoteDescription(desc);
+        await pc.setLocalDescription(await pc.createAnswer());
+        await waitIceGathering(pc);
+        if (mySession !== sessionId) throw new Error('취소되었습니다.');
+        return encodeDescription(pc.localDescription);
+      }
+
+      // 방장: 참가자의 응답 코드 적용 → 연결 시작
+      async function acceptAnswer(text) {
+        const desc = await decodeDescription(text);
+        if (desc.type !== 'answer') throw new Error('응답 코드가 아닙니다 (초대 코드를 붙여넣었는지 확인하세요).');
+        if (!pc || role !== 'host') throw new Error('먼저 방을 만들어 초대 코드를 생성하세요.');
+        if (pc.signalingState !== 'have-local-offer') throw new Error('이미 응답 코드가 적용되었습니다. 방을 다시 만들어 주세요.');
+        await pc.setRemoteDescription(desc);
+      }
+
+      function send(obj) {
+        if (dc && dc.readyState === 'open') {
+          try {
+            dc.send(JSON.stringify(obj));
+            return true;
+          } catch (e) {}
+        }
+        return false;
+      }
+
+      function isConnected() {
+        return !!(dc && dc.readyState === 'open');
+      }
+
+      function close(silent) {
+        const hadPeer = !!pc;
+        sessionId++;
+        try { if (dc) dc.close(); } catch (e) {}
+        try { if (pc) pc.close(); } catch (e) {}
+        dc = null;
+        pc = null;
+        role = null;
+        if (hadPeer && !silent) emit('close', 'local');
+      }
+
+      function on(h) {
+        handlers = h || {};
+      }
+
+      return Object.freeze({
+        isSupported: isSupported,
+        extractCode: extractCode,
+        createInvite: createInvite,
+        acceptInvite: acceptInvite,
+        acceptAnswer: acceptAnswer,
+        send: send,
+        isConnected: isConnected,
+        getRole: function () { return role; },
+        close: close,
+        on: on
+      });
     }
 
     /* ============================================================================
@@ -6976,7 +7652,8 @@
       const AIManager = createAIManager(Engine);
       const AudioSys = createAudio();
       const SelfTest = createSelfTest(Engine, AIManager);
-      const UI = createUI(Engine, AIManager, AudioSys);
+      const Online = createOnline();
+      const UI = createUI(Engine, AIManager, AudioSys, Online);
 
       const cleanUrl = window.location.href.split('?')[0].split('#')[0];
       const backBtn = document.getElementById('btn-back-game');

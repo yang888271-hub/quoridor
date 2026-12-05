@@ -16,7 +16,7 @@
 코드를 수정하거나 기능을 추가할 때 아래 **4가지 핵심 제약**을 반드시 유지해야 합니다.
 
 1. **단일 HTML 파일 유지**: 모든 스타일(`<style>`), 마크업(`<body>`), 스크립트(`<script>`)는 `index.html` 한 파일 안에 위치해야 합니다.
-2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨)
+2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨) — 유일한 예외는 온라인 대국의 **공용 STUN 주소**(구글·클라우드플레어)로, 코드를 내려받는 것이 아니라 NAT 너머 자기 공인 주소를 확인하는 용도이며 오프라인·AI 대국에는 영향이 없습니다.
 3. **Web Worker 직렬화 격리 규칙 (매우 중요)**:
    - `createEngine()`과 `createAICore(Engine)` 함수는 `.toString()`으로 문자열화되어 `Blob` URL 기반 Web Worker 내부에서 실행됩니다.
    - 따라서 **`createEngine`과 `createAICore` 함수 본문 안에서는 절대 `window`, `document`, `localStorage` 또는 함수 바깥 상위 스코프 변수를 참조하면 안 됩니다.**
@@ -26,7 +26,7 @@
 
 ## 2. 아키텍처 및 `index.html` 섹션별 코드 지도
 
-전체 코드는 약 7,000줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
+전체 코드는 약 7,670줄이며, 유지보수가 쉽도록 아래와 같이 엄격히 섹션이 분리되어 있습니다.
 
 ```mermaid
 flowchart LR
@@ -40,6 +40,8 @@ flowchart LR
   UI --> ENG
   UI --> AUDIO
   UI --> AIMGR
+  UI --> NET["SECTION 6: ONLINE<br/>(WebRTC P2P)"]
+  NET <-->|"DataChannel"| PEER["상대 기기"]
   AIMGR <-->|"postMessage (비동기)"| WORKER
   TEST --> ENG
   TEST --> AIMGR
@@ -47,15 +49,16 @@ flowchart LR
 
 | 구간 (대략적 라인) | 섹션 / 함수명 | 주요 역할 |
 | :--- | :--- | :--- |
-| `L1 ~ L1269` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
-| `L1270 ~ L1555` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 3종, SelfTest 테이블 |
-| `L1560 ~ L2203` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
-| `L2206 ~ L3963` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
-| `L3965 ~ L4105` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
-| `L4107 ~ L6240` | **`SECTION 3: UI`** (`createUI`) | SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
-| `L6242 ~ L6412` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
-| `L6414 ~ L6971` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
-| `L6974 ~ L6996` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+| `L1 ~ L1308` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
+| `L1310 ~ L1637` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말), SelfTest 테이블 |
+| `L1642 ~ L2285` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
+| `L2288 ~ L4045` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L4047 ~ L4187` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L4189 ~ L6703` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L6705 ~ L6916` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), 연결 상태 이벤트 |
+| `L6918 ~ L7088` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L7090 ~ L7647` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L7650 ~ L7673` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
 
 ---
 
@@ -155,6 +158,27 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 
 ---
 
+## 6.5 온라인 1:1 대국 (`2p-online`, 서버 없는 P2P)
+
+### 사용 흐름
+1. **방장**: 헤더 `[온라인]` 버튼(또는 게임 모드 `2인 (온라인 친구 대국)`) → `방 만들기` → 생성된 **초대 링크**를 카톡 등으로 전송.
+2. **참가자**: 링크(`https://yang888271-hub.github.io/quoridor/#join=Q1…`)를 열면 참가 화면이 자동으로 뜨고 **응답 코드**가 자동 생성됨 → 방장에게 전송. (링크 대신 코드만 붙여넣어도 됨)
+3. **방장**: 응답 코드를 붙여넣고 `연결하기` → 양쪽 모두 즉시 대국 시작.
+- 방장 = P0 진영, 참가자 = P1 진영. **참가자 화면은 보드를 CSS로 180° 회전**(`#board-svg.flipped`)해 자기 말이 아래에 오며, 좌표 글자만 다시 바로 세웁니다. 포인터 좌표는 `clientToSvg`에서 역변환합니다.
+- 선/후공은 방장의 `선공 선택` 설정, 재대국은 아무 쪽이나 `새 게임(N)` (양쪽 동시 초기화).
+- 온라인 대국 중에는 **무르기·다시하기·힌트·난이도 변경 불가**(공정성). 리플레이 보기는 가능하며 상대 수가 오면 자동 복귀합니다.
+
+### 구현 메모
+- 시그널링 서버가 없으므로 **non-trickle ICE**(후보 수집 완료 또는 3.5초 후 SDP 일괄 전달)를 사용합니다. 코드 = `'Q1z' + base64url(deflate-raw(JSON{t,s}))` (압축 미지원 브라우저는 `'Q1p'` 평문).
+- 초대 코드는 URL **해시(`#join=`)** 에 실어 서버 로그에 남지 않으며, 열자마자 `history.replaceState`로 주소창에서 지웁니다.
+- DataChannel 메시지(JSON): `hello`, `new {first}`, `mv {i, n}`(i = 직전 기보 길이), `syncReq`, `sync {first, moves}`, `bye`. 기보 길이가 어긋나거나 불법 수면 **방장 기보를 기준으로 강제 동기화**합니다.
+- 새로고침 시 P2P 연결은 사라지므로 진행 중 온라인 대국은 **같은 국면의 2인 로컬 대국으로 복원**됩니다.
+- **한계**: TURN 중계 서버가 없어서 양쪽이 모두 대칭형 NAT(일부 LTE/5G·기업망)이면 연결이 실패할 수 있습니다 → 같은 Wi-Fi에서 다시 시도하도록 안내 메시지를 띄웁니다. 확실한 연결이 필요해지면 `ICE_SERVERS`에 TURN 서버를 추가하면 됩니다.
+- 내장 미리보기 브라우저처럼 WebRTC가 막힌 환경에서는 ICE 후보가 0개라 연결되지 않습니다. 검증은 실제 Chrome으로 하세요:
+  ```zsh
+  /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김 13항목
+  ```
+
 ## 7. 테스트 및 배포 운영 명령어
 
 ### 7.1 자가진단 테스트 실행 방법
@@ -179,7 +203,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 
 ```zsh
 cd "/Users/yang-eunseog/Downloads/쿼리도"
-git add index.html HANDOVER.md
+git add index.html HANDOVER.md tools
 git commit -m "업데이트 내용 요약"
 git push origin main
 ```
@@ -189,4 +213,4 @@ git push origin main
 ## 8. 향후 확장 포인트 제안
 
 - ~~**오프닝 북(Opening Book) 추가**~~ → **2026-12-05 구현 완료** (5.2절 참고). 추가 아이디어: 북 항목에 가중치 후보를 넣어 포석 다양화, 4인 모드용 북.
-- **온라인 실시간 대국 확장**: `Engine`이 순수 함수 + 직렬화 가능한 기보 문자열(`"e2"`, `"e3h"`) 기반으로 완전히 분리되어 있으므로, 추후 WebRTC/WebSocket 또는 PeerJS 연동을 붙일 때 `UI`의 `commitMove`에서 기보 문자열 3글자만 송수신하면 즉시 온라인 멀티플레이가 동작합니다.
+- ~~**온라인 실시간 대국 확장**~~ → **2026-12-05 구현 완료** (6.5절, 서버 없는 WebRTC P2P). 추가 아이디어: TURN 서버 추가로 LTE 간 연결 보장, 끊김 후 재접속 시 `sync`로 이어 두기, 대국 시간 제한(체스 클록), 4인 온라인.
