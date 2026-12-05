@@ -6,7 +6,21 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="쿼리도" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="format-detection" content="telephone=no" />
   <meta name="theme-color" content="#221e1a" />
+  <meta name="description" content="벽을 세워 길을 막는 보드게임 쿼리도. AI 대국, 2인·4인 대국, 서버 없는 1:1 온라인 대국. 설치 없이 아이폰·안드로이드·PC에서 바로 플레이." />
+  <!-- 카톡·메시지로 링크(온라인 초대 링크 포함)를 보낼 때 표시되는 미리보기 -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="쿼리도 (Quoridor) vs AI" />
+  <meta property="og:description" content="벽을 세워 길을 막는 보드게임. AI 대국 · 친구와 1:1 온라인 대국" />
+  <meta property="og:image" content="https://yang888271-hub.github.io/quoridor/icons/icon-512.png" />
+  <meta property="og:url" content="https://yang888271-hub.github.io/quoridor/" />
+  <meta name="twitter:card" content="summary" />
+  <!-- 홈 화면 앱(PWA) 설치용 파일. index.html만 단독으로 열어도 게임은 그대로 동작합니다 (아이콘은 캔버스로 대체). -->
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
   <title>쿼리도 (Quoridor) vs AI</title>
   <style>
     :root {
@@ -1654,7 +1668,7 @@
       <ul>
         <li><strong>말 이동</strong>: 보드에 표시된 이동 가능 칸을 한 번 탭하면 바로 이동합니다.</li>
         <li><strong>벽 설치 (드래그 + 확인)</strong>: 보드 홈을 탭하거나 손가락으로 드래그해 원하는 위치에 반투명 벽을 맞춘 뒤, 하단의 <strong>벽 설치 ✓</strong> 버튼을 누르거나 미리보기 벽을 한 번 더 탭하면 설치됩니다. (<strong>방향 전환 ↻</strong>으로 그 자리에서 가로·세로 회전 가능)</li>
-        <li><strong>전체 화면 앱 설치</strong>: 아이폰 Safari 하단 <strong>공유 버튼 → 홈 화면에 추가</strong>를 누르면 전용 아이콘과 함께 네이티브 보드게임처럼 전체 화면으로 실행됩니다.</li>
+        <li><strong>전체 화면 앱 설치</strong>: 아이폰 Safari 하단 <strong>공유 버튼 → 홈 화면에 추가</strong>, 안드로이드 Chrome은 <strong>메뉴(⋮) → 앱 설치(홈 화면에 추가)</strong>를 누르면 전용 아이콘과 함께 전체 화면 앱처럼 실행됩니다. 한 번 열어 두면 <strong>인터넷이 없어도</strong> AI·2인·4인 대국을 할 수 있습니다(온라인 대국 제외). <button id="btn-install-app" type="button" style="display:none;">지금 앱 설치</button></li>
       </ul>
 
       <h3>6. 친구와 온라인 대국 (1:1 · 서버 없이 직접 연결)</h3>
@@ -6499,61 +6513,89 @@
         renderDynamicBoard(false);
       }
 
-      // iOS 홈 화면에 추가 시 표시될 180x180 나무 쿼리도 앱 아이콘 동적 생성
-      function installAppleTouchIcon() {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = 180;
-          canvas.height = 180;
-          const c = canvas.getContext('2d');
-          if (!c) return;
+      // 앱 아이콘 그리기 (180 기준 좌표를 size로 확대). maskable=true면 안드로이드 원형/물방울 마스크용 여백(10%) 확보.
+      // tools/make_icons.mjs가 아래 마커 사이 코드를 그대로 꺼내 icons/*.png를 생성하므로 마커를 지우지 마세요.
+      /*ICON_DRAW_BEGIN*/
+      function drawAppIcon(c, size, maskable) {
+        c.save();
+        c.fillStyle = '#5c3e26';
+        c.fillRect(0, 0, size, size);
+        if (maskable) {
+          c.translate(size * 0.1, size * 0.1);
+          c.scale(size * 0.8 / 180, size * 0.8 / 180);
+        } else {
+          c.scale(size / 180, size / 180);
+        }
 
-          c.fillStyle = '#5c3e26';
-          c.fillRect(0, 0, 180, 180);
+        c.fillStyle = '#5c3e26';
+        c.fillRect(0, 0, 180, 180);
 
-          c.fillStyle = '#855f3c';
-          c.fillRect(14, 14, 152, 152);
+        c.fillStyle = '#855f3c';
+        c.fillRect(14, 14, 152, 152);
 
-          // 3x3 미니 타일 그리드
-          const tileSize = 40;
-          const gap = 8;
-          for (let r = 0; r < 3; r++) {
-            for (let col = 0; col < 3; col++) {
-              c.fillStyle = '#dec097';
-              c.beginPath();
-              c.roundRect(22 + col * (tileSize + gap), 22 + r * (tileSize + gap), tileSize, tileSize, 6);
-              c.fill();
-            }
+        // 3x3 미니 타일 그리드
+        const tileSize = 40;
+        const gap = 8;
+        for (let r = 0; r < 3; r++) {
+          for (let col = 0; col < 3; col++) {
+            c.fillStyle = '#dec097';
+            c.beginPath();
+            c.roundRect(22 + col * (tileSize + gap), 22 + r * (tileSize + gap), tileSize, tileSize, 6);
+            c.fill();
           }
+        }
 
-          // 가로 나무 벽 포인트
-          c.fillStyle = '#f8dca6';
-          c.strokeStyle = '#4c3119';
-          c.lineWidth = 2.5;
-          c.beginPath();
-          c.roundRect(22, 62, tileSize * 2 + gap, 8, 3);
-          c.fill();
-          c.stroke();
+        // 가로 나무 벽 포인트
+        c.fillStyle = '#f8dca6';
+        c.strokeStyle = '#4c3119';
+        c.lineWidth = 2.5;
+        c.beginPath();
+        c.roundRect(22, 62, tileSize * 2 + gap, 8, 3);
+        c.fill();
+        c.stroke();
 
-          // 상단 AI 말 & 하단 플레이어 말
-          c.fillStyle = '#be4132';
-          c.beginPath();
-          c.arc(90, 42, 14, 0, Math.PI * 2);
-          c.fill();
+        // 상단 AI 말 & 하단 플레이어 말
+        c.fillStyle = '#be4132';
+        c.beginPath();
+        c.arc(90, 42, 14, 0, Math.PI * 2);
+        c.fill();
 
-          c.fillStyle = '#1d6396';
-          c.beginPath();
-          c.arc(90, 138, 14, 0, Math.PI * 2);
-          c.fill();
-          c.strokeStyle = '#fff8ee';
-          c.lineWidth = 3;
-          c.stroke();
+        c.fillStyle = '#1d6396';
+        c.beginPath();
+        c.arc(90, 138, 14, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = '#fff8ee';
+        c.lineWidth = 3;
+        c.stroke();
+        c.restore();
+      }
+      /*ICON_DRAW_END*/
 
-          const link = document.createElement('link');
-          link.rel = 'apple-touch-icon';
-          link.href = canvas.toDataURL('image/png');
-          document.head.appendChild(link);
-        } catch (e) {}
+      // iOS 홈 화면 아이콘: <head>의 icons/apple-touch-icon.png를 우선 쓰고,
+      // 그 파일이 없을 때(index.html만 단독 복사해 연 경우)는 캔버스로 180x180 아이콘을 만들어 대체
+      function installAppleTouchIcon() {
+        function useCanvasIcon() {
+          try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 180;
+            canvas.height = 180;
+            const c = canvas.getContext('2d');
+            if (!c) return;
+            drawAppIcon(c, 180, false);
+            let link = document.querySelector('link[rel="apple-touch-icon"]');
+            if (!link) {
+              link = document.createElement('link');
+              link.rel = 'apple-touch-icon';
+              document.head.appendChild(link);
+            }
+            link.href = canvas.toDataURL('image/png');
+          } catch (e) {}
+        }
+        const existing = document.querySelector('link[rel="apple-touch-icon"]');
+        if (!existing) { useCanvasIcon(); return; }
+        const probe = new Image();
+        probe.onerror = useCanvasIcon;
+        probe.src = existing.href;
       }
 
       function bindEvents() {
@@ -8189,6 +8231,37 @@
         SelfTest.renderSelfTestView();
       } else {
         UI.init();
+      }
+
+      // 홈 화면 앱(PWA): https 배포(또는 localhost)에서만 서비스 워커를 등록해 오프라인 실행 지원.
+      // file:// 로 열었을 때는 등록하지 않으며 게임 동작에는 영향이 없습니다.
+      const isSecureHost = location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+      if ('serviceWorker' in navigator && isSecureHost) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('sw.js').catch(function () {});
+        });
+      }
+      // 안드로이드/데스크톱 Chrome: 설치 가능하면 도움말의 [지금 앱 설치] 버튼 표시
+      let deferredInstall = null;
+      const installBtn = document.getElementById('btn-install-app');
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        deferredInstall = e;
+        if (installBtn) installBtn.style.display = '';
+      });
+      window.addEventListener('appinstalled', function () {
+        deferredInstall = null;
+        if (installBtn) installBtn.style.display = 'none';
+      });
+      if (installBtn) {
+        installBtn.addEventListener('click', function () {
+          if (!deferredInstall) return;
+          deferredInstall.prompt();
+          deferredInstall.userChoice.finally(function () {
+            deferredInstall = null;
+            installBtn.style.display = 'none';
+          });
+        });
       }
     })();
   </script>

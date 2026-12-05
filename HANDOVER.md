@@ -22,6 +22,8 @@
 | `7bc814b` | **도움말 창에 온라인 대국 사용법**(6번 항목) 추가, 코드 지도 라인 번호 갱신 |
 | `5bd2f54` | 인수인계서 갱신: 변경 이력·도움말 메모 |
 | `76f42d3` | **끊긴 뒤 재접속**(대국 ID로 이어 두기, 새로고침 후 복원, 로컬 2인으로 이어 두기) → 6.5절 · **AI 반복 페널티 부호 버그 수정** + 오프닝 북 195국면 재생성 + `tools/ai_match.mjs` → 5.3·5.4절 |
+| `88adcbf` | 인수인계서 갱신: 변경 이력·재접속 저장 메모 |
+| (이번 커밋) | **모바일 배포(PWA)**: 매니페스트·서비스 워커(오프라인)·앱 아이콘 4종·링크 미리보기·안드로이드 설치 버튼 → 6.6절 |
 
 ### 0.2 검증 현황
 | 항목 | 상태 | 방법 |
@@ -33,6 +35,8 @@
 | **TURN 서버를 실제로 경유한 연결** | ⚠️ 미검증 | Metered 키 확보 후 `중계 연결 테스트` 버튼으로 확인 필요 |
 | **서로 다른 실제 기기(아이폰 ↔ 맥 등) 간 온라인 대국** | ⚠️ 미검증 | 같은 Wi-Fi에서 먼저 시험 권장 |
 | 도움말 6번(온라인 대국 사용법) 표시 | ✅ 확인 | 미리보기 브라우저에서 도움말 창 열어 확인 |
+| 홈 화면 앱(PWA) 설치 조건·오프라인 실행 | ✅ 확인 | 로컬 서버 + 헤드리스 Chrome: 매니페스트 오류 0, 설치 가능 판정 오류 0, 오프라인 새로고침 정상 |
+| **실제 폰에서 홈 화면 설치·오프라인 실행** | ⚠️ 미검증 | 배포 후 아이폰 Safari·안드로이드 Chrome에서 확인 |
 | AI 반복 부호 수정 효과 | ✅ 측정 | `tools/ai_match.mjs`: AI끼리 무승부 27% → 0% (5.4절) |
 
 ### 0.3 남은 작업 (우선순위 순)
@@ -51,6 +55,7 @@
 코드를 수정하거나 기능을 추가할 때 아래 **4가지 핵심 제약**을 반드시 유지해야 합니다.
 
 1. **단일 HTML 파일 유지**: 모든 스타일(`<style>`), 마크업(`<body>`), 스크립트(`<script>`)는 `index.html` 한 파일 안에 위치해야 합니다.
+   - 예외(선택 파일): 홈 화면 앱 설치·오프라인용 `manifest.webmanifest`, `sw.js`, `icons/*.png` (6.6절). 이 파일들이 없어도 `index.html` 단독으로 게임은 100% 동작해야 합니다 (아이콘은 캔버스로 대체, 서비스 워커는 https에서만 등록).
 2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨) — 예외는 온라인 대국의 네트워크 주소뿐입니다: **공용 STUN 주소**(구글·클라우드플레어, NAT 너머 자기 공인 주소 확인용)와, 설정한 경우에만 쓰이는 **TURN 중계 서버 / Metered 자격 증명 조회 URL**. 어느 쪽도 코드를 내려받지 않으며 오프라인·AI 대국에는 영향이 없습니다.
 3. **Web Worker 직렬화 격리 규칙 (매우 중요)**:
    - `createEngine()`과 `createAICore(Engine)` 함수는 `.toString()`으로 문자열화되어 `Blob` URL 기반 Web Worker 내부에서 실행됩니다.
@@ -84,16 +89,16 @@ flowchart LR
 
 | 구간 (대략적 라인) | 섹션 / 함수명 | 주요 역할 |
 | :--- | :--- | :--- |
-| `L1 ~ L1316` | `<head>` & `<style>` | iOS 웹앱 메타태그, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
-| `L1318 ~ L1677` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말 — 도움말 6번에 온라인 대국 사용법), SelfTest 테이블 |
-| `L1681 ~ L2324` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
-| `L2327 ~ L4135` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
-| `L4137 ~ L4277` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
-| `L4279 ~ L7040` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전·**끊긴 뒤 재접속/이어 두기**), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
-| `L7042 ~ L7414` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), **TURN 설정·Metered 자격 증명 조회·중계 테스트**, 연결 경로 판별, 연결 상태 이벤트 |
-| `L7416 ~ L7586` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
-| `L7588 ~ L8170` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, AI 반복 회피, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
-| `L8173 ~ L8196` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기 |
+| `L1 ~ L1330` | `<head>` & `<style>` | iOS/안드로이드 웹앱 메타태그, 링크 미리보기(Open Graph), 매니페스트·아이콘 링크, 라이트/다크 CSS 변수, 데스크톱 2단 레이아웃 및 모바일(`<= 780px`) 한 화면 반응형 스타일 |
+| `L1332 ~ L1691` | `<body>` HTML | 보드 영역, 터치 벽 확인 바(`#touch-wall-bar`), 리플레이/분석 바, 사이드 패널, 모바일 드로어, 모달 4종(승패·기보·**온라인**·도움말 — 도움말 6번에 온라인 대국 사용법), SelfTest 테이블 |
+| `L1695 ~ L2338` | **`SECTION 1: ENGINE`** (`createEngine`) | 2인/4인 초기 상태 생성, 말 이동·점프·대각선 생성, 벽 겹침·교차·경로 차단(BFS) 판정, 승리 판정, 기보 변환(`e2`, `e3h`, `e3v`) |
+| `L2341 ~ L4149` | **`SECTION 2: AI Core`** (`createAICore`) | PVS Negamax + 알파베타 + 반복 심화, Zobrist 해싱 + 트랜스포지션 테이블(`2^18`), 다중 최단경로(DAG) 분석, 선제 방어벽 탐색, **오프닝 북(`OPENING_BOOK`)**, 4인 AI, 사후 수 분석(`analyzeGame`) |
+| `L4151 ~ L4291` | **`SECTION 2: AI Manager`** (`createAIManager`) | `Blob` URL Web Worker 생성·통신 관리 및 특수 보안 제한 환경용 `setTimeout` 비동기 안전 폴백 |
+| `L4293 ~ L7082` | **`SECTION 3: UI`** (`createUI`) | **온라인 대국 컨트롤러**(모달·동기화·보드 180° 반전·**끊긴 뒤 재접속/이어 두기**), SVG 7개 레이어 분리 렌더링, 200ms 이동·벽 애니메이션, 마우스 호버 vs 터치 드래그 2단계 벽 설치 분기, 무르기/다시하기, 힌트, 형세 바, 리플레이·수 분석 차트, `localStorage` 자동 저장/복원, `<canvas>` 홈 화면 아이콘 생성 |
+| `L7084 ~ L7456` | **`SECTION 6: ONLINE`** (`createOnline`) | 서버 없는 WebRTC DataChannel P2P 전송: 초대/응답 코드 생성·압축(`deflate-raw` + base64url), **TURN 설정·Metered 자격 증명 조회·중계 테스트**, 연결 경로 판별, 연결 상태 이벤트 |
+| `L7458 ~ L7628` | **`SECTION 4: AUDIO`** (`createAudio`) | 나무 말 이동음('톡'), 벽 설치음('탁'), 불법 수 경고음, 승리/패배 화음 합성 및 음소거 상태 저장 |
+| `L7630 ~ L8212` | **`SECTION 5: SELFTEST`** (`createSelfTest`) | URL에 `?test` 포함 시 2인 점프/벽 규칙, 4인 규칙, 오프닝 북 전수 검증, AI 반복 회피, 무작위 300국면 합법성, AI vs AI 20판 자가대국 자동 검증 |
+| `L8215 ~ L8269` | `bootstrap()` | 모듈 인스턴스 연결, `?test` 파라미터 감지 분기, **서비스 워커 등록·앱 설치 버튼**(6.6절) |
 
 ---
 
@@ -148,7 +153,7 @@ flowchart LR
 
 ## 5. AI 엔진 핵심 원리 및 튜닝 가이드
 
-AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_WEIGHTS`, `L2333` 부근)의 상수만 수정하면 됩니다.
+AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_WEIGHTS`, `L2347` 부근)의 상수만 수정하면 됩니다.
 
 ### 5.1 주요 튜닝 상수 (`EVAL_WEIGHTS` & `WALL_CURVE` & `DIFFICULTY_LIMITS`)
 - `PATH_DIFF_W1` (`110`): `(상대 최단거리 - 내 최단거리)` 1칸당 점수.
@@ -164,7 +169,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 ### 5.2 오프닝 북 (`OPENING_BOOK`, 2인 전용)
 - `chooseMove2P` 맨 앞의 `probeOpeningBook()`이 먼저 조회하며, 적중하면 탐색 없이 **0ms**로 응답합니다 (결과 객체에 `book: true`, 힌트에는 `· 정석` 표시).
 - **보통 · 어려움 · 힌트**에서만 사용합니다. `쉬움`(의도적 실수 유지)과 사후 수 분석(`analyzeGame`, `useBook: false`)에서는 사용하지 않습니다.
-- 데이터(`OPENING_BOOK`, `L3294` 부근의 `/*BOOK_DATA_BEGIN*/ … /*BOOK_DATA_END*/` 마커 사이, 현재 195개 국면 — 2026-12-05 반복 부호 수정 엔진으로 재생성)는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
+- 데이터(`OPENING_BOOK`, `L3308` 부근의 `/*BOOK_DATA_BEGIN*/ … /*BOOK_DATA_END*/` 마커 사이, 현재 195개 국면 — 2026-12-05 반복 부호 수정 엔진으로 재생성)는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
 - **키는 기보 순서가 아니라 국면**입니다: `"<내 말><상대 말>/<내 벽 수>/<상대 벽 수>/<정렬된 벽 목록>"`. 차례인 쪽이 항상 `e1 → 9행` 방향이 되도록 상하 반전하고, 좌우 대칭(a↔i) 국면은 미러링 조회하므로 수순이 달라도(전이) 같은 국면이면 적중합니다.
 - 북에서 꺼낸 수도 `Engine.applyMove`로 합법성을 재검증하며, 불법이면 일반 탐색으로 폴백합니다. 한 키에 `[['e2', 3], ['d8h', 1]]`처럼 가중치 후보 목록을 넣으면 무작위 변화도 줄 수 있습니다(`deterministic` 옵션이면 첫 후보).
 - **AI 평가 함수(`EVAL_WEIGHTS` 등)를 바꿨다면 북도 다시 생성**해야 성향이 일치합니다:
@@ -244,7 +249,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 ### 중계(TURN) 서버
 직접 P2P가 막히는 환경(양쪽 모두 대칭형 NAT인 일부 LTE/5G·회사망)에서도 연결되도록 TURN 중계를 지원합니다. 설정은 두 단계로 적용되며, **기기별 설정이 내장값보다 우선**합니다.
 
-1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`(`L7064` 부근, **현재 비어 있음** → 아래처럼 채우면 됨):
+1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`(`L7106` 부근, **현재 비어 있음** → 아래처럼 채우면 됨):
    ```js
    const TURN_DEFAULT = Object.freeze({
      meteredApp: 'myquoridor',      // dashboard.metered.ca 에서 만든 앱 이름 (myquoridor.metered.live)
@@ -261,6 +266,25 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
   ```zsh
   /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김·재접속 25항목
   ```
+
+## 6.6 모바일 배포 (홈 화면 앱 · PWA)
+
+GitHub Pages 주소를 아이폰·안드로이드에서 **앱처럼 설치**하고 **오프라인으로 실행**할 수 있게 하는 구성입니다. 앱스토어 등록 없이 링크 하나로 배포됩니다.
+
+| 파일 | 역할 |
+| :--- | :--- |
+| `manifest.webmanifest` | 앱 이름(`쿼리도`), 아이콘, `standalone` 전체 화면, 테마 색 — 안드로이드 Chrome "앱 설치" 조건 |
+| `sw.js` | 서비스 워커. 페이지는 **네트워크 우선**(새 버전 푸시가 다음 접속에 바로 반영), 실패 시 캐시 → **오프라인 실행**. 아이콘·매니페스트는 캐시 우선. 다른 출처(STUN/TURN·Metered)는 건드리지 않음 |
+| `icons/icon-192.png`, `icon-512.png` | 안드로이드·데스크톱 설치 아이콘, 링크 미리보기 이미지(`og:image`) |
+| `icons/icon-maskable-512.png` | 안드로이드 원형/물방울 마스크용 (가장자리 10% 여백) |
+| `icons/apple-touch-icon.png` | 아이폰 홈 화면 아이콘 (180px). 파일이 없으면 `installAppleTouchIcon()`이 캔버스로 대체 |
+
+- **아이콘 그림 수정**: `index.html`의 `/*ICON_DRAW_BEGIN*/ … /*ICON_DRAW_END*/` 사이 `drawAppIcon()`만 고친 뒤 `node tools/make_icons.mjs`로 PNG 4개를 다시 생성합니다 (헤드리스 Chrome 사용). 마커는 지우지 마세요.
+- **서비스 워커 등록 조건**: `bootstrap()`에서 https 또는 localhost일 때만 `sw.js`를 등록합니다. `file://`로 열 때는 등록하지 않습니다.
+- **캐시 갱신**: `index.html`은 네트워크 우선이라 평소엔 아무것도 안 해도 됩니다. `sw.js`의 `PRECACHE` 목록을 바꿨을 때만 `CACHE = 'quoridor-v1'`의 숫자를 올리세요.
+- **설치 안내**: 도움말 5번 "전체 화면 앱 설치"에 아이폰(공유 → 홈 화면에 추가)·안드로이드(메뉴 → 앱 설치) 방법이 있고, 안드로이드/데스크톱 Chrome이 설치 가능하다고 판단하면(`beforeinstallprompt`) 같은 줄에 **[지금 앱 설치]** 버튼이 나타납니다.
+- **링크 미리보기**: `<head>`의 `og:*` 태그 덕분에 카톡·메시지로 주소나 온라인 초대 링크를 보내면 제목·설명·아이콘이 표시됩니다. `og:image`/`og:url`은 배포 주소 절대 경로이므로 주소가 바뀌면 함께 수정하세요.
+- **로컬에서 PWA 확인**: `python3 -m http.server 8765` 후 Chrome에서 `http://localhost:8765/` → 개발자 도구 Application 탭(Manifest·Service workers), Network 탭 Offline 체크 후 새로고침.
 
 ## 7. 테스트 및 배포 운영 명령어
 
@@ -298,13 +322,14 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_W
 | `inject_opening_book.js` | 생성한 JSON을 `index.html`의 `BOOK_DATA` 마커 사이에 주입 |
 | `e2e_online_test.mjs` | 헤드리스 Chrome 2탭 온라인 대국 E2E 테스트 (7.2절) |
 | `ai_match.mjs` | 두 버전 AI 대전으로 승률·Elo 차이 측정 (5.4절) |
+| `make_icons.mjs` | `drawAppIcon()`으로 `icons/*.png` 앱 아이콘 4종 생성 (6.6절) |
 
 ### 7.4 수정 사항 GitHub Pages 재배포 방법
 `index.html`을 수정한 뒤 아이폰 접속 주소(`https://yang888271-hub.github.io/quoridor/`)에 반영하려면 아래 명령만 실행하면 됩니다 (푸시 후 약 30~60초 내 자동 반영).
 
 ```zsh
 cd "/Users/yang-eunseog/Downloads/쿼리도"
-git add index.html HANDOVER.md tools
+git add index.html HANDOVER.md tools manifest.webmanifest sw.js icons
 git commit -m "업데이트 내용 요약"
 git push origin main
 ```

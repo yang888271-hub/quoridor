@@ -1,0 +1,20 @@
+{
+  "name": "쿼리도 (Quoridor) vs AI",
+  "short_name": "쿼리도",
+  "description": "벽을 세워 길을 막는 보드게임 쿼리도. AI 대국, 2인·4인 대국, 서버 없는 1:1 온라인 대국.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "lang": "ko",
+  "dir": "ltr",
+  "categories": ["games", "entertainment"],
+  "background_color": "#221e1a",
+  "theme_color": "#221e1a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
