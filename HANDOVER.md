@@ -1,11 +1,38 @@
 # 쿼리도 (Quoridor) vs AI — 프로젝트 인수인계서
 
-- **작성일**: 2026-12-05
+- **최초 작성일**: 2026-12-05 · **최종 업데이트**: 2026-12-05 (커밋 `cfc02db` 기준)
 - **프로젝트 폴더**: `/Users/yang-eunseog/Downloads/쿼리도`
 - **핵심 실행 파일**: `index.html` (단일 파일 완결형 HTML + CSS + JS)
 - **GitHub 저장소**: https://github.com/yang888271-hub/quoridor
 - **실시간 서비스 주소 (GitHub Pages)**: https://yang888271-hub.github.io/quoridor/
 - **규칙·AI 자가진단 주소**: https://yang888271-hub.github.io/quoridor/?test
+
+## 0. 현재 상태 요약 (다음 담당자가 가장 먼저 읽을 것)
+
+### 0.1 변경 이력
+| 커밋 | 내용 |
+| :--- | :--- |
+| `ea80baf` | 단일 파일 쿼리도 vs AI 최초 배포 (macOS · iPhone) |
+| `2802658` | AI 엔진 강화: PVS, Zobrist 정확 반복 판정, 점프 헌납 방지, 함정 방어, 벽 절제 |
+| `f30c034` | 인수인계서(`HANDOVER.md`) 작성 |
+| `9c78778` | **오프닝 북** 추가 (148개 국면, 수당 6초 깊이 탐색) → 5.2절 |
+| `cec0249` | **온라인 1:1 대국** 추가 (서버 없는 WebRTC P2P, 초대 링크 ↔ 응답 코드) → 6.5절 |
+| `cfc02db` | 온라인 대국 **TURN 중계 서버 지원** (Metered/직접 입력, 중계 테스트, 연결 경로 표시) → 6.5절 |
+
+### 0.2 검증 현황
+| 항목 | 상태 | 방법 |
+| :--- | :--- | :--- |
+| 규칙·AI 자가진단 12개 스위트 | ✅ 전부 통과 | 7.1절 Node 헤드리스 명령 |
+| 오프닝 북 148국면 × 4시점 | ✅ 통과 | 자가진단 `오프닝 북` 스위트 |
+| 온라인 대국 (직접 P2P) | ✅ 13/13 통과 | `tools/e2e_online_test.mjs` (헤드리스 Chrome 2탭) |
+| TURN 설정 전달·입력 검증·Metered 호출 | ✅ 확인 | 헤드리스 Chrome (가짜 키 → HTTP 401 응답 확인) |
+| **TURN 서버를 실제로 경유한 연결** | ⚠️ 미검증 | Metered 키 확보 후 `중계 연결 테스트` 버튼으로 확인 필요 |
+| **서로 다른 실제 기기(아이폰 ↔ 맥 등) 간 온라인 대국** | ⚠️ 미검증 | 같은 Wi-Fi에서 먼저 시험 권장 |
+
+### 0.3 남은 작업 (우선순위 순)
+1. **Metered 무료 계정 생성 → 앱 이름·API 키를 `TURN_DEFAULT`에 입력** (6.5절). 대시보드에서 허용 도메인을 `yang888271-hub.github.io`로 제한.
+2. 실제 기기 두 대로 온라인 대국 확인 (같은 Wi-Fi → LTE ↔ Wi-Fi 순서).
+3. 도움말 모달(`#help-modal`)에 온라인 대국 사용법이 아직 없음 → 6.5절 "사용 흐름"을 옮겨 적으면 됨.
 
 ---
 
@@ -16,7 +43,7 @@
 코드를 수정하거나 기능을 추가할 때 아래 **4가지 핵심 제약**을 반드시 유지해야 합니다.
 
 1. **단일 HTML 파일 유지**: 모든 스타일(`<style>`), 마크업(`<body>`), 스크립트(`<script>`)는 `index.html` 한 파일 안에 위치해야 합니다.
-2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨) — 유일한 예외는 온라인 대국의 **공용 STUN 주소**(구글·클라우드플레어)로, 코드를 내려받는 것이 아니라 NAT 너머 자기 공인 주소를 확인하는 용도이며 오프라인·AI 대국에는 영향이 없습니다.
+2. **외부 의존성 0개**: 외부 JS/CSS 라이브러리, CDN, 폰트 URL, 외부 이미지(`.png`/`.svg`), 외부 오디오(`.mp3`/`.wav`) 파일을 일절 사용하지 않습니다. (보드 그래픽은 인라인 SVG, 앱 아이콘은 `<canvas>`, 효과음은 `Web Audio API` 실시간 합성으로 자체 구현됨) — 예외는 온라인 대국의 네트워크 주소뿐입니다: **공용 STUN 주소**(구글·클라우드플레어, NAT 너머 자기 공인 주소 확인용)와, 설정한 경우에만 쓰이는 **TURN 중계 서버 / Metered 자격 증명 조회 URL**. 어느 쪽도 코드를 내려받지 않으며 오프라인·AI 대국에는 영향이 없습니다.
 3. **Web Worker 직렬화 격리 규칙 (매우 중요)**:
    - `createEngine()`과 `createAICore(Engine)` 함수는 `.toString()`으로 문자열화되어 `Blob` URL 기반 Web Worker 내부에서 실행됩니다.
    - 따라서 **`createEngine`과 `createAICore` 함수 본문 안에서는 절대 `window`, `document`, `localStorage` 또는 함수 바깥 상위 스코프 변수를 참조하면 안 됩니다.**
@@ -113,7 +140,7 @@ flowchart LR
 
 ## 5. AI 엔진 핵심 원리 및 튜닝 가이드
 
-AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210` 부근)의 상수만 수정하면 됩니다.
+AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`EVAL_WEIGHTS`, `L2319` 부근)의 상수만 수정하면 됩니다.
 
 ### 5.1 주요 튜닝 상수 (`EVAL_WEIGHTS` & `WALL_CURVE` & `DIFFICULTY_LIMITS`)
 - `PATH_DIFF_W1` (`110`): `(상대 최단거리 - 내 최단거리)` 1칸당 점수.
@@ -129,13 +156,13 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 ### 5.2 오프닝 북 (`OPENING_BOOK`, 2인 전용)
 - `chooseMove2P` 맨 앞의 `probeOpeningBook()`이 먼저 조회하며, 적중하면 탐색 없이 **0ms**로 응답합니다 (결과 객체에 `book: true`, 힌트에는 `· 정석` 표시).
 - **보통 · 어려움 · 힌트**에서만 사용합니다. `쉬움`(의도적 실수 유지)과 사후 수 분석(`analyzeGame`, `useBook: false`)에서는 사용하지 않습니다.
-- 데이터는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
+- 데이터(`OPENING_BOOK`, `L3277` 부근의 `/*BOOK_DATA_BEGIN*/ … /*BOOK_DATA_END*/` 마커 사이, 현재 148개 국면)는 수당 **6초 깊이 탐색**(실전 어려움 2.5초보다 깊음)으로 오프라인 생성한 초반 최선수 테이블입니다. AI 선공/후공 모두, 상대의 전진·옆 이동 전부와 상대 최선수(대개 벽) 응수를 7수(ply)까지 펼쳐 계산했습니다.
 - **키는 기보 순서가 아니라 국면**입니다: `"<내 말><상대 말>/<내 벽 수>/<상대 벽 수>/<정렬된 벽 목록>"`. 차례인 쪽이 항상 `e1 → 9행` 방향이 되도록 상하 반전하고, 좌우 대칭(a↔i) 국면은 미러링 조회하므로 수순이 달라도(전이) 같은 국면이면 적중합니다.
 - 북에서 꺼낸 수도 `Engine.applyMove`로 합법성을 재검증하며, 불법이면 일반 탐색으로 폴백합니다. 한 키에 `[['e2', 3], ['d8h', 1]]`처럼 가중치 후보 목록을 넣으면 무작위 변화도 줄 수 있습니다(`deterministic` 옵션이면 첫 후보).
 - **AI 평가 함수(`EVAL_WEIGHTS` 등)를 바꿨다면 북도 다시 생성**해야 성향이 일치합니다:
   ```zsh
   cd "/Users/yang-eunseog/Downloads/쿼리도"
-  /opt/homebrew/bin/node tools/build_opening_book.js index.html /tmp/book.json 6000 5   # 약 10~15분
+  /opt/homebrew/bin/node tools/build_opening_book.js index.html /tmp/book.json 6000 5   # 워커 5개 기준 약 3~5분
   /opt/homebrew/bin/node tools/inject_opening_book.js index.html /tmp/book.json          # BOOK_DATA 마커 사이 교체
   ```
   (`tools/` 스크립트는 오프라인 도구일 뿐이며 `index.html` 실행에는 필요 없습니다.)
@@ -179,7 +206,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 ### 중계(TURN) 서버
 직접 P2P가 막히는 환경(양쪽 모두 대칭형 NAT인 일부 LTE/5G·회사망)에서도 연결되도록 TURN 중계를 지원합니다. 설정은 두 단계로 적용되며, **기기별 설정이 내장값보다 우선**합니다.
 
-1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`:
+1. **내장값 (모든 사용자 공통, 권장)** — `SECTION 6: ONLINE`의 `TURN_DEFAULT`(`L6852` 부근, **현재 비어 있음** → 아래처럼 채우면 됨):
    ```js
    const TURN_DEFAULT = Object.freeze({
      meteredApp: 'myquoridor',      // dashboard.metered.ca 에서 만든 앱 이름 (myquoridor.metered.live)
@@ -191,7 +218,7 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
 2. **기기별 설정** — 온라인 팝업의 `중계(TURN) 서버 설정` 접이식 영역: Metered 앱 이름/API 키 또는 `turn:`/`turns:` 주소·사용자·비밀번호 입력, `항상 중계 서버로만 연결`(`iceTransportPolicy: 'relay'`, IP 비공개·테스트용), `중계 연결 테스트`(relay 전용으로 후보를 모아 실제 할당 여부 확인), `내장값으로`. 저장소 키: `quoridor_turn_config_v1`.
 - 무료 Metered Open Relay는 월 20GB 정도로 알려져 있으며, 쿼리도는 수 하나가 수십 바이트라 사실상 무제한입니다(가입·대시보드에서 현재 한도 확인).
 - TURN이 설정되면 ICE 수집 대기 시간이 3.5초 → 6초로 늘어나 초대/응답 코드 생성이 조금 느려질 수 있습니다.
-- **검증 현황 (2026-12-05)**: 설정 폼 → `RTCPeerConnection` 설정 전달(`turn:`/`turns:`·사용자·비밀번호·relay 정책), 입력 검증, Metered 엔드포인트 호출(가짜 키로 HTTP 401 확인), 내장값 복귀는 헤드리스 Chrome에서 확인했습니다. **실제 TURN 서버를 경유한 대국 연결은 아직 검증하지 못했습니다** (로컬 coturn은 Chrome이 127.0.0.1 TURN을 사용하지 않아 실패, LAN IP로 띄우는 것은 권한 검사에서 차단). 실제 키를 넣은 뒤 `중계 연결 테스트` 또는 `TURN_URL=… node tools/e2e_online_test.mjs`로 확인하세요.
+- **검증 현황 (2026-12-05)**: 설정 폼 → `RTCPeerConnection` 설정 전달(`turn:`/`turns:`·사용자·비밀번호·relay 정책), 입력 검증, Metered 엔드포인트 호출(가짜 키로 HTTP 401 확인), 내장값 복귀는 헤드리스 Chrome에서 확인했습니다. **실제 TURN 서버를 경유한 대국 연결은 아직 검증하지 못했습니다** (로컬 coturn 시도 시 Chrome이 `127.0.0.1` TURN을 사용하지 않아 실패, LAN IP로 띄우는 것은 권한 검사에서 차단 → 테스트용으로 설치했던 coturn은 삭제함). 실제 키를 넣은 뒤 온라인 팝업의 `중계 연결 테스트`로 확인하세요.
 - 내장 미리보기 브라우저처럼 WebRTC가 막힌 환경에서는 ICE 후보가 0개라 연결되지 않습니다. 검증은 실제 Chrome으로 하세요:
   ```zsh
   /opt/homebrew/bin/node tools/e2e_online_test.mjs   # 헤드리스 Chrome 2탭: 링크 참가·반전 보드·수/벽 동기화·재대국·끊김 13항목
@@ -216,7 +243,24 @@ AI 강도나 성향을 조정하고 싶을 때는 `SECTION 2: AI` 상단(`L2210`
    '
    ```
 
-### 7.2 수정 사항 GitHub Pages 재배포 방법
+### 7.2 온라인 대국 E2E 테스트 (실제 WebRTC)
+- 앱 내장 미리보기 브라우저는 WebRTC가 막혀 있으므로 **Google Chrome이 설치된 맥에서 헤드리스로** 실행합니다 (약 15초):
+  ```zsh
+  cd "/Users/yang-eunseog/Downloads/쿼리도"
+  /opt/homebrew/bin/node tools/e2e_online_test.mjs
+  ```
+- 검증 13항목: 초대 링크 생성 → `#join=` 링크로 참가·응답 코드 자동 생성 → 연결 → 방장/참가자 시점(보드 반전) → 무르기·힌트 비활성 → 상대 차례 클릭 무시 → 수·벽 동기화(반전 보드에서 벽 좌표 정확성 포함) → 재대국 → 연결 끊김 알림 → 페이지 오류 없음.
+- 같은 브라우저의 두 탭끼리 연결하려고 `--disable-features=WebRtcHideLocalIpsWithMdns` 플래그를 씁니다. 스크립트 안 `FILE` 경로가 이 폴더의 절대 경로로 고정되어 있으니 폴더를 옮기면 함께 수정하세요.
+- TURN까지 검증하려면 루프백이 아닌 주소의 TURN 서버(사용자 `qtest` / 비밀번호 `qpass`)를 준비한 뒤 `TURN_URL=turn:<IP>:3478 node tools/e2e_online_test.mjs`로 실행합니다 (중계 테스트 성공/실패·relay 경유 연결 3항목 추가).
+
+### 7.3 `tools/` 폴더 (오프라인 개발 도구 · 배포 페이지 실행에는 불필요)
+| 파일 | 용도 |
+| :--- | :--- |
+| `build_opening_book.js` | 초반 국면을 깊게 탐색해 오프닝 북 JSON 생성 (5.2절) |
+| `inject_opening_book.js` | 생성한 JSON을 `index.html`의 `BOOK_DATA` 마커 사이에 주입 |
+| `e2e_online_test.mjs` | 헤드리스 Chrome 2탭 온라인 대국 E2E 테스트 (7.2절) |
+
+### 7.4 수정 사항 GitHub Pages 재배포 방법
 `index.html`을 수정한 뒤 아이폰 접속 주소(`https://yang888271-hub.github.io/quoridor/`)에 반영하려면 아래 명령만 실행하면 됩니다 (푸시 후 약 30~60초 내 자동 반영).
 
 ```zsh
@@ -230,5 +274,6 @@ git push origin main
 
 ## 8. 향후 확장 포인트 제안
 
-- ~~**오프닝 북(Opening Book) 추가**~~ → **2026-12-05 구현 완료** (5.2절 참고). 추가 아이디어: 북 항목에 가중치 후보를 넣어 포석 다양화, 4인 모드용 북.
-- ~~**온라인 실시간 대국 확장**~~ → **2026-12-05 구현 완료** (6.5절, 서버 없는 WebRTC P2P). 추가 아이디어: ~~TURN 서버~~(구현 완료 — `TURN_DEFAULT`에 Metered 키만 넣으면 됨), 끊김 후 재접속 시 `sync`로 이어 두기, 대국 시간 제한(체스 클록), 4인 온라인.
+- ~~**오프닝 북(Opening Book) 추가**~~ → **2026-12-05 구현 완료** (5.2절 참고).
+- ~~**온라인 실시간 대국 확장**~~ → **2026-12-05 구현 완료** (6.5절, 서버 없는 WebRTC P2P + TURN 중계 지원).
+- 추가 아이디어: 끊김 후 재접속 시 `sync` 메시지로 이어 두기(현재는 새로고침 시 로컬 2인 대국으로 전환), 대국 시간 제한(체스 클록), 온라인 채팅/이모지, 4인 온라인, 오프닝 북 가중치 후보로 포석 다양화, 4인 모드용 북.
