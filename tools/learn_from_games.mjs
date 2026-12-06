@@ -3,6 +3,8 @@
 //   - 기보.txt: 게임의 [기보 저장·불러오기]에서 복사한 텍스트를 여러 판 그대로 붙여넣은 파일 ([모드:…] 머리말마다 한 판, 없으면 빈 줄로 구분)
 //   - 기본은 2p-ai 대국의 AI(상단, 진영 1) 차례 국면만 학습. --both 를 주면 양쪽 차례 모두 학습
 //   - 이미 LEARNED_BOOK에 있는 국면은 건너뛰고 새 항목만 추가 (기존 항목 유지)
+//   - 게임의 [기록·학습 내용 내보내기] 텍스트를 그대로 넣어도 됨: '#LEARNED {...}' 줄(브라우저에서 학습한 국면)은
+//     형식·합법성을 검사해 탐색 없이 합치고, 같은 국면은 이 도구의 깊은 탐색(기본 6초) 결과를 우선합니다
 //   - 팬 소음이 신경 쓰이면 nice -n 19 로 실행하고 워커 수를 2로
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -31,6 +33,31 @@ function replay(Engine, moves, first) {
   return states;
 }
 
+// 정규화 키("<내 말><상대 말>/<내 벽>/<상대 벽>/<벽들>", 차례인 쪽이 1행→9행)를 국면으로 되살려 수가 합법인지 확인
+function isLegalBookEntry(Engine, key, note) {
+  try {
+    const [pos, myW, oppW, wallStr] = key.split('/');
+    const sq = (t) => ({ x: 'abcdefghi'.indexOf(t[0]), y: Number(t[1]) - 1 });
+    const me = sq(pos.slice(0, 2)), opp = sq(pos.slice(2, 4));
+    let st = Engine.createInitialState({ mode: 2, firstPlayer: 0 });
+    const walls = wallStr ? wallStr.split(',') : [];
+    // 벽을 번갈아 놓아 벽 배치를 만든 뒤 말 위치·남은 벽 수를 덮어씀
+    for (const w of walls) {
+      const mv = Engine.notationToMove(w);
+      if (!mv || !Engine.checkWallPlacement(st, mv.wx, mv.wy, mv.orientation).valid) return false;
+      st = Engine.applyMove(st, mv);
+    }
+    const players = st.players.map((p) => Object.assign({}, p));
+    players[0].x = me.x; players[0].y = me.y; players[0].walls = Number(myW);
+    players[1].x = opp.x; players[1].y = opp.y; players[1].walls = Number(oppW);
+    const built = Object.assign({}, st, { players, currentPlayer: 0, winner: null });
+    Engine.applyMove(built, Engine.notationToMove(note));
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 if (!isMainThread) {
   const { Engine, AI } = loadCore();
   parentPort.on('message', (job) => {
@@ -50,7 +77,18 @@ if (!isMainThread) {
   const nW = Number(wArg || 8);
   const { Engine, AI } = loadCore();
 
-  const text = readFileSync(file, 'utf8').replace(/\r/g, '');
+  const raw = readFileSync(file, 'utf8').replace(/\r/g, '');
+  // 브라우저 학습 내용 (#LEARNED 줄)
+  const browserLearned = {};
+  for (const m of raw.matchAll(/^#LEARNED (.*)$/gm)) {
+    try {
+      const data = JSON.parse(m[1]);
+      for (const [k, v] of Object.entries((data && data.book) || {})) {
+        if (/^[a-i][1-9][a-i][1-9]\/\d+\/\d+\//.test(k) && typeof v === 'string' && /^[a-i][1-9][hv]?$/.test(v)) browserLearned[k] = v;
+      }
+    } catch (e) { console.warn('#LEARNED 줄을 읽지 못했습니다:', e.message); }
+  }
+  const text = raw.replace(/^#LEARNED .*$/gm, '');
   const chunks = (/\[모드:/.test(text) ? text.split(/(?=\[모드:)/) : text.split(/\n\s*\n/))
     .map((c) => c.replace(/\s+/g, ' ').trim()).filter((c) => /[a-i][1-9]/.test(c));
 
@@ -85,8 +123,8 @@ if (!isMainThread) {
       jobs.push({ i: jobs.length, moves: toks, first, ply: p });
     }
   }
-  console.log(`대국 ${gamesOk}판 · 새로 학습할 국면 ${jobs.length}개 · 국면당 ${ms}ms · 워커 ${nW}개 (예상 ${Math.ceil(jobs.length * ms / nW / 60000)}분)`);
-  if (jobs.length === 0) process.exit(0);
+  console.log(`대국 ${gamesOk}판 · 새로 학습할 국면 ${jobs.length}개 · 국면당 ${ms}ms · 워커 ${nW}개 (예상 ${Math.ceil(jobs.length * ms / nW / 60000)}분) · 브라우저 학습 국면 ${Object.keys(browserLearned).length}개`);
+  if (jobs.length === 0 && Object.keys(browserLearned).length === 0) process.exit(0);
 
   const results = new Array(jobs.length);
   let next = 0, done = 0;
@@ -110,6 +148,14 @@ if (!isMainThread) {
   for (const r of results) {
     if (r && r.key && r.note && !merged[r.key]) { merged[r.key] = r.note; added++; }
   }
+  // 브라우저 학습 국면: 키를 실제 국면으로 되살려 수의 합법성 확인 후 추가 (깊은 탐색 결과·기존 항목이 있으면 그대로 둠)
+  let fromBrowser = 0, rejected = 0;
+  for (const [k, v] of Object.entries(browserLearned)) {
+    if (merged[k]) continue;
+    if (isLegalBookEntry(Engine, k, v)) { merged[k] = v; fromBrowser++; } else rejected++;
+  }
+  if (Object.keys(browserLearned).length) console.log(`브라우저 학습: ${fromBrowser}개 추가 · ${rejected}개 불법/형식 오류로 제외`);
+  added += fromBrowser;
   const keys = Object.keys(merged).sort();
   const body = keys.map((k) => '        ' + JSON.stringify(k).replace(/"/g, "'") + ': ' + JSON.stringify(merged[k]).replace(/"/g, "'")).join(',\n');
   const html = readFileSync(HTML, 'utf8');
