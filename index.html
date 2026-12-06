@@ -1706,6 +1706,10 @@
       <div class="learn-box">
         <div class="learn-progress" id="learn-progress-wrap" style="display:none;"><div class="learn-progress-fill" id="learn-progress-fill"></div></div>
         <div class="bulk-actions">
+          <label class="checkbox-label" style="width:100%;">
+            <input type="checkbox" id="chk-auto-learn" checked />
+            <span>대국이 끝나면 AI가 자동으로 복습 (2인 대국 · 대국 중에도 AI 응답 속도 영향 없음)</span>
+          </label>
           <span id="learn-status" class="bulk-feedback">학습한 국면: 0개</span>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             <button type="button" id="btn-learn-records">저장된 기록 전체로 학습</button>
@@ -4784,11 +4788,8 @@
       let reqSeq = 1;
       const pendingMap = new Map();
 
-      function spawnWorker() {
-        if (workerBlocked) return false;
-        if (worker) return true;
-        try {
-          const workerScript = [
+      function buildWorkerScript() {
+        return [
             '"use strict";',
             'const Engine = (' + createEngine.toString() + ')();',
             'const AI = (' + createAICore.toString() + ')(Engine);',
@@ -4808,7 +4809,13 @@
             '  }',
             '};'
           ].join('\n');
+      }
 
+      function spawnWorker() {
+        if (workerBlocked) return false;
+        if (worker) return true;
+        try {
+          const workerScript = buildWorkerScript();
           const blob = new Blob([workerScript], { type: 'application/javascript' });
           const blobUrl = URL.createObjectURL(blob);
           worker = new Worker(blobUrl);
@@ -4911,18 +4918,54 @@
         });
       }
 
+      // 기보 학습 전용 워커: 대국 AI 워커와 분리해 학습 중에도 AI 응답이 밀리지 않게 함
+      let learnWorker = null;
+      let learnWorkerBlocked = false;
+      const learnPending = new Map();
+
+      function spawnLearnWorker() {
+        if (learnWorkerBlocked) return false;
+        if (learnWorker) return true;
+        try {
+          const blob = new Blob([buildWorkerScript()], { type: 'application/javascript' });
+          learnWorker = new Worker(URL.createObjectURL(blob));
+          learnWorker.onmessage = function (e) {
+            const data = e.data;
+            if (!data || !learnPending.has(data.id)) return;
+            const entry = learnPending.get(data.id);
+            learnPending.delete(data.id);
+            if (data.ok) entry.resolve(data.result);
+            else entry.reject(new Error(data.error || 'Worker 오류'));
+          };
+          learnWorker.onerror = function (evt) {
+            if (evt && evt.preventDefault) evt.preventDefault();
+            learnWorkerBlocked = true;
+            try { learnWorker.terminate(); } catch (e) {}
+            learnWorker = null;
+            learnPending.forEach(function (entry) { entry.resolve(null); });
+            learnPending.clear();
+          };
+          return true;
+        } catch (err) {
+          learnWorkerBlocked = true;
+          learnWorker = null;
+          return false;
+        }
+      }
+
       function learnPositionAsync(state, options) {
         const id = reqSeq++;
         const opts = options || {};
-        if (spawnWorker() && worker) {
+        if (spawnLearnWorker() && learnWorker) {
           return new Promise(function (resolve, reject) {
-            pendingMap.set(id, { resolve: resolve, reject: reject, type: 'LEARN_POSITION', state: state, options: opts });
-            worker.postMessage({ id: id, type: 'LEARN_POSITION', state: state, options: opts });
+            learnPending.set(id, { resolve: resolve, reject: reject });
+            learnWorker.postMessage({ id: id, type: 'LEARN_POSITION', state: state, options: opts });
           });
         }
+        // 워커를 못 쓰는 환경: 메인 스레드에서 짧게(최대 1.2초) 학습
         return new Promise(function (resolve) {
           setTimeout(function () {
-            resolve(syncCore.learnPosition(state, opts));
+            resolve(syncCore.learnPosition(state, { timeLimitMs: Math.min(opts.timeLimitMs || 1200, 1200) }));
           }, 20);
         });
       }
@@ -4954,6 +4997,7 @@
       const PIECE_STYLES = ['classic', 'fish', 'cat', 'penguin', 'chick', 'photo'];
       const BOARD_THEMES = ['wood', 'ocean', 'sakura', 'forest', 'night', 'candy', 'stone'];
       const STORAGE_LEARNED_KEY = 'quoridor_learned_book_v1';
+      const STORAGE_AUTO_LEARN_KEY = 'quoridor_auto_learn_v1';
       const MAX_RECORDS = 200;
       const LEARN_MS_PER_POSITION = 4000; // 실전(보통 0.9초 · 어려움 2.5초)보다 깊게
 
@@ -6275,8 +6319,10 @@
         if (humanWon) AudioSys.playWin();
         else AudioSys.playLose();
 
+        let justRecorded = false;
         if (!gameConfig.recordedFinish) {
           gameConfig.recordedFinish = true;
+          justRecorded = true;
           saveFinishedRecord(finalState);
           saveActiveGameToStorage();
         }
@@ -6287,8 +6333,15 @@
         } else {
           winTitle.textContent = humanWon ? '축하합니다! 승리했습니다!' : winner.name + ' 승리 (패배)';
         }
+        let learnNote = '';
+        if (justRecorded) {
+          const n = autoLearnFinishedGame();
+          const sec = Math.ceil(n * LEARN_MS_PER_POSITION / 1000);
+          if (n > 0) learnNote = ' · AI가 이 대국의 ' + n + '국면을 복습합니다 (약 ' + (sec >= 60 ? Math.ceil(sec / 60) + '분' : sec + '초') + ', 계속 두셔도 됩니다).';
+          else if (n < 0) learnNote = ' · 이전 학습이 끝나면 이 대국도 AI가 복습합니다.';
+        }
         winDesc.textContent =
-          '총 ' + finalState.turnCount + '수 진행 · "수 분석 보기"를 누르면 매 수 형세 변화와 실수 구간을 확인할 수 있습니다.' + onlineNote;
+          '총 ' + finalState.turnCount + '수 진행 · "수 분석 보기"를 누르면 매 수 형세 변화와 실수 구간을 확인할 수 있습니다.' + learnNote + onlineNote;
         winModal.classList.add('open');
         renderPanel();
       }
@@ -7371,6 +7424,7 @@
       let learnedBook = {};      // { 정규화 국면 키: 정규화 수 } — 이 기기에서 학습한 내용
       let learnedMeta = {};      // { 키: 탐색 깊이 } — 더 깊게 다시 학습했을 때만 덮어씀
       let learnJob = null;       // { cancelled, done, total }
+      let autoLearnEnabled = true;
 
       function loadLearnedBook() {
         try {
@@ -7515,12 +7569,18 @@
         document.getElementById('btn-learn-clear').disabled = running;
       }
 
+      // 학습 중에 새 학습 요청(예: 대국 종료 자동 학습)이 오면 대기열에 모았다가 이어서 학습
+      let learnQueue = [];
+
       function runLearning(games) {
-        if (learnJob) return;
+        if (learnJob) {
+          learnQueue = learnQueue.concat(games);
+          return -1;
+        }
         const targets = collectLearnTargets(games);
         if (targets.length === 0) {
           updateLearnStatus('새로 배울 국면이 없습니다');
-          return;
+          return 0;
         }
         const job = { cancelled: false, done: 0, total: targets.length, changed: 0 };
         learnJob = job;
@@ -7536,6 +7596,13 @@
           setLearnUI(false);
           if (!saveLearnedBook()) msg += ' (저장 공간 부족으로 일부만 저장됨)';
           updateLearnStatus(msg);
+          if (job.cancelled) {
+            learnQueue = [];
+          } else if (learnQueue.length) {
+            const next = learnQueue;
+            learnQueue = [];
+            setTimeout(function () { runLearning(next); }, 50);
+          }
         };
         const step = function () {
           if (job.cancelled) { finish('학습 멈춤 · ' + job.done + '국면 완료'); return; }
@@ -7558,6 +7625,15 @@
           });
         };
         step();
+        return targets.length;
+      }
+
+      // 대국이 끝나면 그 대국을 자동으로 학습 (설정에서 끌 수 있음, 2인 대국만)
+      function autoLearnFinishedGame() {
+        if (!autoLearnEnabled) return 0;
+        const states = stateStack.slice(0, stackIndex + 1);
+        if (!states.length || states[0].mode !== 2) return 0;
+        return runLearning([{ states: states, modeKey: gameConfig.modeKey, firstPlayer: gameConfig.actualFirst }]);
       }
 
       function renderRecordsModal() {
@@ -8116,6 +8192,12 @@
           }
           runLearning(games);
         });
+        const chkAutoLearn = document.getElementById('chk-auto-learn');
+        chkAutoLearn.checked = autoLearnEnabled;
+        chkAutoLearn.addEventListener('change', function () {
+          autoLearnEnabled = chkAutoLearn.checked;
+          try { localStorage.setItem(STORAGE_AUTO_LEARN_KEY, autoLearnEnabled ? '1' : '0'); } catch (e) {}
+        });
         btnLearnStop.addEventListener('click', function () {
           if (learnJob) learnJob.cancelled = true;
         });
@@ -8278,6 +8360,7 @@
         syncPieceControls();
         try { applyBoardTheme(localStorage.getItem(STORAGE_BOARD_KEY) || 'wood'); } catch (e) { applyBoardTheme('wood'); }
         loadLearnedBook();
+        try { autoLearnEnabled = localStorage.getItem(STORAGE_AUTO_LEARN_KEY) !== '0'; } catch (e) {}
         updateLearnStatus('');
         initBoardLayers();
         bindEvents();
