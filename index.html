@@ -177,6 +177,38 @@
       --shadow-main: 0 14px 36px rgba(0, 0, 0, 0.48);
     }
 
+    /* 보드 테마 (라이트/다크와 독립, 보드·벽 색만 바꿈) */
+    :root[data-board="ocean"] {
+      --board-frame: #1f5a7a; --board-frame-edge: #133c53; --groove-bg: #2c7396;
+      --tile-bg: #bfe6f0; --tile-hover: #d6f1f7; --coord-color: #e6f6fb;
+      --wall-wood: #ff9f7a; --wall-stroke: #8a3b1f;
+    }
+    :root[data-board="sakura"] {
+      --board-frame: #b5657e; --board-frame-edge: #8c4860; --groove-bg: #c97f96;
+      --tile-bg: #fbe1ea; --tile-hover: #fdeef3; --coord-color: #fff2f6;
+      --wall-wood: #ffffff; --wall-stroke: #a24d68;
+    }
+    :root[data-board="forest"] {
+      --board-frame: #3f5f36; --board-frame-edge: #2a4224; --groove-bg: #557a49;
+      --tile-bg: #cfe3b5; --tile-hover: #dcedc7; --coord-color: #eef6e3;
+      --wall-wood: #8a5a35; --wall-stroke: #3b2410;
+    }
+    :root[data-board="night"] {
+      --board-frame: #232048; --board-frame-edge: #15132f; --groove-bg: #34306a;
+      --tile-bg: #514c8f; --tile-hover: #615ca3; --coord-color: #d9d6ff;
+      --wall-wood: #ffd76a; --wall-stroke: #7a5a00;
+    }
+    :root[data-board="candy"] {
+      --board-frame: #9a7fd1; --board-frame-edge: #7660ad; --groove-bg: #b19ae0;
+      --tile-bg: #c9f2e3; --tile-hover: #dbf7ed; --coord-color: #f6f1ff;
+      --wall-wood: #ffb3d1; --wall-stroke: #a1456d;
+    }
+    :root[data-board="stone"] {
+      --board-frame: #4d4f55; --board-frame-edge: #33353a; --groove-bg: #63666d;
+      --tile-bg: #c9ccd2; --tile-hover: #d8dbe0; --coord-color: #eceef1;
+      --wall-wood: #2f3237; --wall-stroke: #111215;
+    }
+
     * {
       box-sizing: border-box;
       margin: 0;
@@ -785,6 +817,42 @@
       color: var(--hint-color);
     }
 
+    .piece-theme-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--text-sub);
+      padding-top: 6px;
+    }
+    .piece-theme-row select { flex: 1; min-width: 0; }
+    .piece-photo-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      padding-top: 6px;
+      font-size: 12px;
+    }
+    .photo-pick {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      padding: 4px 8px;
+      border: 1px solid var(--border, rgba(127,127,127,0.35));
+      border-radius: 8px;
+    }
+    .photo-thumb {
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: var(--tile-bg) center / cover no-repeat;
+      border: 2px solid rgba(127,127,127,0.4);
+      flex: none;
+    }
+    .photo-pick input { display: none; }
+
     .checkbox-row {
       display: flex;
       align-items: center;
@@ -987,6 +1055,43 @@
     }
 
     /* 기보 보관함 & 입출력 */
+    .bulk-note {
+      font-size: 12px;
+      color: var(--text-sub);
+      margin: 0 0 6px;
+      line-height: 1.5;
+    }
+    .bulk-actions {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 6px;
+    }
+    .bulk-feedback {
+      font-size: 12px;
+      color: var(--text-sub);
+    }
+    .learn-box {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: rgba(127, 127, 127, 0.08);
+    }
+    .learn-progress {
+      height: 6px;
+      border-radius: 3px;
+      background: rgba(127, 127, 127, 0.2);
+      overflow: hidden;
+    }
+    .learn-progress-fill {
+      height: 100%;
+      width: 0;
+      background: var(--hint-color);
+      transition: width 200ms;
+    }
+
     .notation-textarea {
       width: 100%;
       min-height: 74px;
@@ -1476,6 +1581,40 @@
               <span>플레이어별 최단경로(점선) 표시</span>
             </label>
           </div>
+          <div class="piece-theme-row">
+            <label for="select-piece">말 모양</label>
+            <select id="select-piece">
+              <option value="classic">기본 (동그라미)</option>
+              <option value="fish">물고기 친구들</option>
+              <option value="cat">고양이 친구들</option>
+              <option value="penguin">펭귄 친구들</option>
+              <option value="chick">병아리 친구들</option>
+              <option value="photo">내 사진으로</option>
+            </select>
+          </div>
+          <div class="piece-theme-row">
+            <label for="select-board">보드 테마</label>
+            <select id="select-board">
+              <option value="wood">나무 (기본)</option>
+              <option value="ocean">바다</option>
+              <option value="sakura">벚꽃</option>
+              <option value="forest">숲</option>
+              <option value="night">밤하늘</option>
+              <option value="candy">사탕</option>
+              <option value="stone">돌</option>
+            </select>
+          </div>
+          <div class="piece-photo-row" id="piece-photo-row" style="display:none;">
+            <label class="photo-pick" title="내 말로 쓸 사진 고르기">
+              <span class="photo-thumb" id="thumb-piece-me"></span><span>내 말</span>
+              <input type="file" accept="image/*" id="file-piece-me" />
+            </label>
+            <label class="photo-pick" title="상대 말로 쓸 사진 고르기">
+              <span class="photo-thumb" id="thumb-piece-opp"></span><span>상대 말</span>
+              <input type="file" accept="image/*" id="file-piece-opp" />
+            </label>
+            <button type="button" id="btn-piece-clear" class="link-btn">사진 지우기</button>
+          </div>
         </div>
 
         <!-- 기보 목록 -->
@@ -1554,6 +1693,28 @@
         </div>
       </div>
 
+      <h3>여러 기보 한 번에 넣기 · AI 학습</h3>
+      <p class="bulk-note">여러 판을 통째로 붙여넣으세요. <code>[모드:…]</code> 머리말마다 한 판으로 나누고, 머리말이 없으면 빈 줄로 나눕니다. [AI 학습]을 누르면 AI가 이 대국들에서 자기가 둔 국면을 깊게 다시 생각해 더 좋은 수를 외워 둡니다. 같은 국면이 다시 나오면 외운 수를 둡니다 (보통·어려움).</p>
+      <textarea id="bulk-notation-text" class="notation-textarea" placeholder="[모드:2p-ai 선공:1] 1. e2 e8  2. e3 e7 ...&#10;[모드:2p-ai 선공:0] 1. e2 e8 ..."></textarea>
+      <div class="bulk-actions">
+        <span id="bulk-feedback" class="bulk-feedback"></span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" id="btn-bulk-add">기록에 추가</button>
+          <button type="button" id="btn-bulk-learn" class="primary">추가하고 AI 학습</button>
+        </div>
+      </div>
+      <div class="learn-box">
+        <div class="learn-progress" id="learn-progress-wrap" style="display:none;"><div class="learn-progress-fill" id="learn-progress-fill"></div></div>
+        <div class="bulk-actions">
+          <span id="learn-status" class="bulk-feedback">학습한 국면: 0개</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" id="btn-learn-records">저장된 기록 전체로 학습</button>
+            <button type="button" id="btn-learn-stop" style="display:none;">학습 멈추기</button>
+            <button type="button" id="btn-learn-clear" class="link-btn">학습 내용 지우기</button>
+          </div>
+        </div>
+      </div>
+
       <h3>완료된 대국 기록 (브라우저 자동 저장)</h3>
       <div class="saved-games-list" id="saved-games-list"></div>
 
@@ -1629,7 +1790,7 @@
   <!-- 도움말 모달 -->
   <div class="modal-backdrop" id="help-modal">
     <div class="modal-card">
-      <h2>공식 규칙 · 기보 표기 · 단축키 · 온라인 대국 안내</h2>
+      <h2>공식 규칙 · 기보 표기 · 단축키 · 온라인 대국 · 테마 · 학습 안내</h2>
 
       <h3>1. 2인 및 4인 규칙</h3>
       <ul>
@@ -1682,6 +1843,13 @@
         <li><strong>연결이 안 될 때</strong>: 두 기기를 <strong>같은 Wi-Fi</strong>에 연결해 다시 시도해 보세요. LTE/5G·회사망처럼 직접 연결이 막힌 곳은 온라인 창의 <strong>중계(TURN) 서버 설정</strong>에 서버 정보를 넣고 <strong>중계 연결 테스트</strong>로 확인하면 연결할 수 있습니다.</li>
         <li><strong>끊겼을 때 재접속</strong>: 연결이 끊기거나 한쪽이 새로고침해도 대국은 그대로 저장됩니다. <strong>아무나</strong> [온라인] → <strong>방 만들기</strong>로 다시 초대하고 상대가 참가하면, 같은 진영·같은 기보로 <strong>이어서 둡니다</strong>. 끊긴 동안에는 수를 둘 수 없습니다. 잠깐 신호가 약해진 정도는 자동으로 다시 연결됩니다.</li>
         <li><strong>혼자 이어 두기</strong>: 상대가 돌아오지 않으면 온라인 창의 <strong>로컬 2인으로 이어 두기</strong>로 같은 국면을 한 기기에서 이어서 둘 수 있습니다.</li>
+      </ul>
+
+      <h3>7. 테마 · 여러 기보 넣기 · AI 학습</h3>
+      <ul>
+        <li><strong>말 모양 · 보드 테마</strong>: 대국 설정의 <strong>말 모양</strong>(동그라미·물고기·고양이·펭귄·병아리·내 사진)과 <strong>보드 테마</strong>(나무·바다·벚꽃·숲·밤하늘·사탕·돌)를 골라 꾸밀 수 있습니다. 내 말과 상대 말은 모양이 조금 달라 구분됩니다.</li>
+        <li><strong>여러 기보 한 번에 넣기</strong>: [기보 저장·불러오기] → <strong>여러 기보 한 번에 넣기</strong> 칸에 여러 판을 통째로 붙여넣고 <strong>기록에 추가</strong>를 누르세요. 날짜·메모 같은 다른 글자는 무시하고, 같은 대국은 한 번만 저장됩니다.</li>
+        <li><strong>AI 학습</strong>: <strong>추가하고 AI 학습</strong>(또는 <strong>저장된 기록 전체로 학습</strong>)을 누르면 AI가 그 대국들에서 자기 차례였던 국면을 실전보다 깊게 다시 생각해 더 좋은 수를 외워 둡니다. 국면당 약 4초가 걸리며 도중에 멈춰도 그때까지 배운 것은 저장됩니다. 같은 국면이 다시 나오면 보통·어려움 AI가 외운 수를 둡니다. 학습 내용은 이 기기에만 저장됩니다.</li>
       </ul>
 
       <div class="modal-actions">
@@ -3407,6 +3575,503 @@
       const OPENING_BOOK_MAX_TURN = 12;
       const BOOK_COLS = 'abcdefghi';
 
+      /**
+       * 기보 학습 북 (내장): 실제 사람 대국 기보에서 뽑은 국면별 깊은 탐색 최선수.
+       * - 키/표기 규격은 OPENING_BOOK과 같음 (차례인 쪽 시점 정규화). 단, 수 번호·벽 개수 제한 없이 "정확히 같은 국면"이면 사용.
+       * - tools/learn_from_games.mjs 로 생성해 아래 마커 사이에 주입합니다. 마커는 지우지 마세요.
+       * - 조회 순서: 오프닝 북 → 사용자가 브라우저에서 학습시킨 북(options.learnedBook) → 이 내장 학습 북.
+       */
+      const LEARNED_BOOK = Object.freeze({/*LEARNED_DATA_BEGIN*/
+        'a1a7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b1',
+        'a2b7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a1',
+        'a3c7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a2',
+        'a4c7/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a3',
+        'a4h7/4/7/b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'a5',
+        'a4i7/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b7h',
+        'a5b9/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a6',
+        'a5e2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'a4',
+        'a5h7/4/6/a5h,b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b5',
+        'a6b8/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b6',
+        'a6e8/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7',
+        'a7b8/2/3/a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a6h',
+        'a7c6/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b7',
+        'a7c8/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b7',
+        'a7d8/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a8',
+        'a8d6/0/2/a5v,a6h,a7h,b3v,b5h,b8h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a9',
+        'a8d8/1/3/a5h,a7v,b4h,b6h,b8v,c5h,c7h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a9',
+        'b1a7/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b2',
+        'b2a8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b3',
+        'b2c4/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b2c9/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'g7v',
+        'b2d5/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b2d9/2/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v,g6h': 'b3',
+        'b2e6/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b2e9/1/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v,g6h,h1h': 'c2',
+        'b2e9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b3',
+        'b2f7/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b2f9/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b2g8/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b3b8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'c3',
+        'b3b9/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'b2',
+        'b3d2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b4',
+        'b3d9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b4',
+        'b3g7/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'b2',
+        'b3i2/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b4',
+        'b4c2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b5',
+        'b4c6/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a4',
+        'b4c9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b5',
+        'b4d3/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b5',
+        'b4d5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'c4',
+        'b4h2/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b3',
+        'b4i3/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b5',
+        'b4i8/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b6h',
+        'b5a6/6/3/a5h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a6h',
+        'b5b6/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b4',
+        'b5c9/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c5',
+        'b5d2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b4',
+        'b5e3/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'a5',
+        'b5g7/4/6/a5h,b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'c5',
+        'b5h3/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b4',
+        'b5h8/7/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'b6',
+        'b5h9/6/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v,h7h': 'b6',
+        'b6e9/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a6',
+        'b6i9/6/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v,h7h': 'b7',
+        'b7b6/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c7',
+        'b7c7/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'd7',
+        'b7i8/6/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v,h7h': 'b8',
+        'b8c6/0/2/a5v,a6h,a7h,b3v,b5h,b8h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a8',
+        'b8g4/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'b9',
+        'b8h8/6/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v,h7h': 'b9',
+        'c2b4/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'd2',
+        'c2d4/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'd2',
+        'c2e5/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'd2',
+        'c2f6/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'b2',
+        'c2f9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b2',
+        'c2g9/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'b2',
+        'c3a9/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'f6h',
+        'c3c8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'd3',
+        'c3d2/0/2/a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b3',
+        'c3f8/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c2',
+        'c3h2/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b3',
+        'c4c5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'd4',
+        'c4d2/0/3/a5h,a6h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c3',
+        'c4e5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'c5',
+        'c4h8/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'd4',
+        'c5b6/6/3/a5h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b5',
+        'c5d2/0/4/a5h,a6h,b7v,b8h,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c4',
+        'c5e2/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'd5',
+        'c5f7/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'c5g7/4/5/a5h,b4h,b6h,c5h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'e5v',
+        'c5h9/7/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'b5',
+        'c6c9/2/4/a5h,a7v,b4h,b6h,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'b6',
+        'c6d9/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'b6',
+        'c6d9/3/4/a5h,b4h,b6h,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'c7b6/1/2/a6h,a7h,b3v,b5h,b8h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c8',
+        'c7c6/0/2/a5v,a6h,a7h,b3v,b5h,b8h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c8',
+        'c8c7/0/2/a5v,a6h,a7h,b3v,b5h,b8h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b8',
+        'c8g5/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'b8',
+        'd1c2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd2',
+        'd2b2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd3',
+        'd2b3/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'e2',
+        'd2b7/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'd3',
+        'd2c8/10/10/': 'd3',
+        'd2c9/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'd8v',
+        'd2d7/10/10/': 'd3',
+        'd2d8/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'e6h',
+        'd2d9/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'e2',
+        'd2e8/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'd3',
+        'd2g7/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
+        'd2g7/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'd3',
+        'd2g9/7/3/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v': 'c2',
+        'd2g9/8/4/d3v,d5v,e6h,f1v,f3v,f5v,f7v,g7v': 'c2',
+        'd2h9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd3',
+        'd3a8/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'c3',
+        'd3b7/9/10/c6h': 'a6h',
+        'd3b8/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'd4',
+        'd3b8/6/10/a6h,b8h,c6h,c7v': 'e3',
+        'd3b9/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'd8v',
+        'd3c7/10/10/': 'c6h',
+        'd3c7/8/10/a6h,c6h': 'c7v',
+        'd3c8/7/10/a6h,c6h,c7v': 'b8h',
+        'd3d4/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c3',
+        'd3d8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'e3',
+        'd3d9/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'd8v',
+        'd3e7/10/10/': 'd6h',
+        'd3e7/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'e3',
+        'd3e8/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
+        'd3e9/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'e3',
+        'd3f6/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'c3',
+        'd3f6/5/5/c3h,d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'd2',
+        'd3f7/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'd3f7/4/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h': 'f7v',
+        'd3f7/9/10/d6h': 'f6h',
+        'd3f8/2/6/c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'c3',
+        'd3f8/3/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v': 'f8h',
+        'd3f9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
+        'd3g6/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'g5v',
+        'd3g7/8/10/d6h,f6h': 'h6h',
+        'd3g8/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd4',
+        'd3g8/6/9/d6h,e7v,f6h,f8v,h6h': 'g7h',
+        'd3g8/7/10/d6h,f6h,h6h': 'd4',
+        'd3g9/7/2/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v,h3v': 'd4',
+        'd3h3/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'c3',
+        'd3h7/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
+        'd3h8/5/9/d6h,e7v,f6h,f8v,g7h,h6h': 'd4',
+        'd3h9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
+        'd3i9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd4',
+        'd4a9/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'h4v',
+        'd4b8/6/9/a6h,b8h,c6h,c7v,d4h': 'd3',
+        'd4c8/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'd5',
+        'd4d5/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c4',
+        'd4f5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'c4',
+        'd4g9/7/1/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'd5',
+        'd4h8/5/8/d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'c4',
+        'd4h8/7/8/c4h,e4h,f6h,f7v,h6h': 'e4',
+        'd4i8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c4',
+        'd5a5/2/7/a4h,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'a5v',
+        'd5a6/1/7/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'e4h',
+        'd5a6/3/7/a4h,b6v,b7h,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'c4h',
+        'd5a7/0/7/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v': 'e5',
+        'd5c4/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'e5',
+        'd5c6/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'a4h',
+        'd5c6/6/3/a5h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'c5',
+        'd5c8/1/6/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'e5',
+        'd5c8/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'b7h',
+        'd5d2/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c5',
+        'd5d7/9/9/c5h,e6h': 'e5',
+        'd5f2/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c5',
+        'd5f8/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'd5g9/7/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'c5',
+        'd6d9/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'd8h5/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'c8',
+        'e1c8/8/10/c7h,e7h': 'e2',
+        'e1d2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd1',
+        'e1d8/9/10/e7h': 'c7h',
+        'e1e8/10/10/': 'e2',
+        'e1e9/10/10/': 'e2',
+        'e1f9/10/10/': 'e2',
+        'e2a8/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'e3',
+        'e2b2/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'f2',
+        'e2b7/3/8/a5h,a6h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd2',
+        'e2b8/2/8/a5h,a6h,b7v,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'b8h',
+        'e2b8/8/10/c7h,e7h': 'a6h',
+        'e2c7/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'e3',
+        'e2d8/10/10/': 'e3',
+        'e2e7/10/10/': 'e3',
+        'e2e7/4/10/a1h,c1h,d6h,e1h,f6h,h6h': 'c7v',
+        'e2e8/10/10/': 'e3',
+        'e2e8/2/7/c4h,d5v,d7v,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'd8h',
+        'e2f7/5/10/a1h,c1h,d6h,f6h,h6h': 'd7v',
+        'e2f7/9/10/d6h': 'f6h',
+        'e2g6/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e2g7/6/10/c1h,d6h,f6h,h6h': 'd7v',
+        'e2g7/8/10/d6h,f6h': 'h6h',
+        'e2g9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e3',
+        'e2g9/10/10/': 'e3',
+        'e2g9/8/5/d3v,d5v,e6h,f1v,f3v,f5v,f7v': 'd2',
+        'e2h7/7/10/d6h,f6h,h6h': 'e3',
+        'e3a8/3/7/a6h,b8h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'd3',
+        'e3a9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
+        'e3b5/3/9/a3h,a6h,c5h,c7h,d6v,e4h,e7h,g7v': 'b4v',
+        'e3b6/2/9/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,g7v': 'f3',
+        'e3b7/8/10/c7h,e7h': 'a6h',
+        'e3c7/3/8/a5h,a6h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'e2',
+        'e3c7/5/10/a6h,c6h,c7h,d7v,e7h': 'b8h',
+        'e3c7/7/10/a6h,c7h,e7h': 'c6h',
+        'e3c9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
+        'e3d7/4/10/a1h,c1h,d6h,e1h,f6h,h6h': 'c7v',
+        'e3d7/6/10/a6h,c6h,c7h,e7h': 'd7v',
+        'e3d8/3/10/a1h,c1h,c7v,d6h,e1h,f6h,h6h': 'c8h',
+        'e3e4/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd3',
+        'e3e6/10/10/': 'e4',
+        'e3e7/10/10/': 'e6h',
+        'e3e7/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
+        'e3e8/2/10/a1h,c1h,c7v,c8h,d6h,e1h,f6h,h6h': 'e8h',
+        'e3e8/2/6/c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'd3',
+        'e3e8/3/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
+        'e3e8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'f3',
+        'e3e8/9/10/e6h': 'e4',
+        'e3e9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f3',
+        'e3e9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
+        'e3f6/5/6/d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'f3',
+        'e3f7/9/10/e6h': 'e4',
+        'e3f8/1/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,h6h': 'g8h',
+        'e3f8/8/10/e6h,f7v': 'e4',
+        'e3f9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
+        'e3f9/8/5/d3v,d5v,e6h,f1v,f3v,f5v,f7v': 'e2',
+        'e3g6/4/4/c3h,d5h,d6v,d8v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e2',
+        'e3g6/5/5/c3h,d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'e2',
+        'e3g8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e4',
+        'e3g8/10/10/': 'e4',
+        'e3g9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
+        'e3g9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
+        'e3h3/1/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,h4v': 'f3',
+        'e3h4/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
+        'e3h5/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'h4v',
+        'e3h6/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'd3',
+        'e3h6/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'e2',
+        'e3h7/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
+        'e3h8/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
+        'e3h9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'h8h',
+        'e3i3/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'd3',
+        'e3i5/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'e4',
+        'e4a8/6/9/a6h,b8h,c6h,c7v,d4h': 'f4',
+        'e4a9/6/8/a6h,b8h,c6h,c7v,d4h,f4h': 'd4',
+        'e4b6/3/9/a3h,a6h,c5h,c7h,d6v,e4h,e7h,g7v': 'c3h',
+        'e4b6/4/10/a6h,c5h,c7h,d6v,e7h,g7v': 'a5h',
+        'e4b7/5/10/a6h,c6h,c7h,d7v,e7h': 'e5',
+        'e4b8/4/10/a6h,b8h,c6h,c7h,d7v,e7h': 'e5',
+        'e4b9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'e3',
+        'e4c5/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd4',
+        'e4c6/3/10/a5h,a6h,c5h,c7h,d6v,e7h,g7v': 'e5',
+        'e4c6/3/8/a5h,a6h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'e3',
+        'e4c6/5/10/a6h,c5h,c7h,d6v,e7h': 'e5',
+        'e4c6/7/10/a6h,c7h,e7h': 'c5h',
+        'e4c7/8/10/c7h,e7h': 'c6h',
+        'e4d6/10/10/': 'e5',
+        'e4d6/6/10/a6h,c5h,c7h,e7h': 'd6v',
+        'e4d8/9/10/e6h': 'e5',
+        'e4e5/10/10/': 'e6',
+        'e4e5/9/10/d2h': 'e6',
+        'e4e6/10/10/': 'd3h',
+        'e4e6/10/9/e6h': 'd5h',
+        'e4e6/5/6/d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'e3',
+        'e4e6/6/7/d5h,d6v,d8v,e6h,f5h,g4v,g6v': 'f7h',
+        'e4e6/7/8/d5h,d6v,d8v,e6h,f5h': 'd4',
+        'e4e6/8/9/d5h,e6h,f5h': 'e3',
+        'e4e8/3/2/c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'a3v',
+        'e4e9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e4f6/9/10/e3h': 'e5',
+        'e4f6/9/9/d5h,e6h': 'f3h',
+        'e4f9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'f4',
+        'e4f9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f4',
+        'e4f9/8/10/e6h,f7v': 'd4',
+        'e4f9/8/6/d3v,d5v,e6h,f3v,f5v,f7v': 'e3',
+        'e4g7/10/10/': 'f6h',
+        'e4g8/7/8/c4h,e4h,f6h,f7v,h6h': 'g8h',
+        'e4g9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e4h6/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e4h7/9/10/f6h': 'h6h',
+        'e4h8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd4',
+        'e4h8/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e4h8/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f4',
+        'e4h8/7/9/e4h,f6h,f7v,h6h': 'd4',
+        'e4h8/8/10/f6h,h6h': 'd4',
+        'e4i4/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'e3',
+        'e4i6/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'e3',
+        'e5a7/3/7/a4h,b6v,b7h,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'c4h',
+        'e5a8/4/7/b6v,b7h,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'a2h',
+        'e5b6/9/10/c5h': 'e6',
+        'e5b7/0/7/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v': 'e6',
+        'e5b8/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'b7h',
+        'e5c4/0/7/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e7h,f4h,g5v,g7v': 'f5',
+        'e5c6/10/10/': 'e6',
+        'e5c6/6/4/a5h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'd5',
+        'e5c6/7/9/a5h,c5h,c6v,f7h': 'f5',
+        'e5c6/8/10/a5h,c5h': 'e6',
+        'e5c7/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'e4',
+        'e5c8/1/5/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g7v': 'f5',
+        'e5c8/4/10/a6h,b8h,c6h,c7h,d7v,e7h': 'e4',
+        'e5d6/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'f5',
+        'e5d6/8/8/c5h,d6v,d8v,e6h': 'c6v',
+        'e5d6/9/9/c5h,e6h': 'e6',
+        'e5d7/9/10/e6h': 'd5',
+        'e5e2/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'd5',
+        'e5e4/0/9/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e8h,f6h,g8h,h6h': 'e3',
+        'e5f6/8/8/d4v,d5h,e3h,g2h': 'f4v',
+        'e5f6/9/9/d5h,e3h': 'f5',
+        'e5f9/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'e5f9/8/9/d5v,e6h,f7v': 'f5',
+        'e5g9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e4',
+        'e6b6/0/7/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v': 'e5',
+        'e6c6/6/5/a5h,b7h,c5h,c6v,d7h,e4v,f5h,f7h,g6v': 'e5',
+        'e6c6/7/8/a5h,c5h,c6v,d7h,f7h': 'e5',
+        'e6d4/9/10/d3h': 'e7',
+        'e6d5/8/10/c4v,d3h': 'e7',
+        'e6d5/9/10/d2h': 'c4h',
+        'e6e4/0/8/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g8h,h6h': 'f6',
+        'e6e4/10/10/': 'e7',
+        'e6e9/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'e6f6/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'e7',
+        'e6g8/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
+        'e6i7/0/5/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
+        'e7c5/9/10/d2h': 'c4h',
+        'e7d6/8/10/c4v,d3h': 'c6v',
+        'e7d7/7/10/c4v,c6v,d3h': 'd8',
+        'e7g6/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'f7',
+        'e7h8/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e6',
+        'e7i7/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e6',
+        'e8c4/8/9/b2h,d2h,e8h': 'a3h',
+        'e8c5/7/9/b2h,b3v,d2h,e8h': 'b5v',
+        'e8c5/9/9/d2h,e8h': 'c4h',
+        'e8d5/6/9/a4h,b2h,b3v,d2h,e8h': 'e3v',
+        'e8d6/5/8/c4v,c6v,c7h,d3h,d7v,e8h,f3h': 'e7h',
+        'e8d7/6/8/c4v,c6v,d3h,d7v,e8h,f3h': 'e7',
+        'e8d7/7/9/c4v,c6v,d3h,e8h': 'f8',
+        'e8e5/5/9/a4h,b2h,b3v,d2h,e8h,f2h': 'e5v',
+        'e8e6/4/8/c4v,c6v,c7h,d3h,d7v,e8h,f3h,h3h': 'e6h',
+        'e8f4/3/9/a4h,b2h,b3v,d2h,e8h,f1h,f2h,h1h': 'f3v',
+        'e8f5/1/8/a4h,b2h,b3v,d2h,d7v,e8h,f1h,f2h,f3v,f5v,h1h': 'e7',
+        'e8f5/2/9/a4h,b2h,b3v,d2h,e8h,f1h,f2h,f3v,h1h': 'f5v',
+        'e8f5/4/9/a4h,b2h,b3v,d2h,e8h,f2h,h1h': 'f5v',
+        'e8f6/0/8/a4h,b2h,b3v,d2h,d7v,e6h,e8h,f1h,f2h,f3v,f5v,h1h': 'f8',
+        'e8h7/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e7',
+        'e8i5/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'd8',
+        'f1e2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'e1',
+        'f1f2/1/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'g1',
+        'f1g2/2/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'e1',
+        'f1h2/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'e1',
+        'f2a6/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
+        'f2b6/2/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,g7v': 'f6h',
+        'f2c6/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'f3',
+        'f2e7/2/7/c4h,d5v,d7v,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'e2',
+        'f2f9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
+        'f3b6/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e3',
+        'f3b6/2/8/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f3v,g7v': 'f2',
+        'f3b8/3/7/a6h,b8h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'e3',
+        'f3c8/4/7/a6h,b8h,c6h,c7h,d7v,e2h,e7h,f3v,f5v': 'e3',
+        'f3d9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f2',
+        'f3e5/4/8/c4h,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'e3',
+        'f3e6/2/7/c4h,d5v,d7v,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'f2',
+        'f3e6/3/8/c4h,d5v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'e3',
+        'f3e9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f4',
+        'f3f5/5/8/c4h,e4h,f6h,f7v,g5h,g8h,h6h': 'f5v',
+        'f3f8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'g3',
+        'f3h2/1/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,h4v': 'f4',
+        'f3h5/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'e3',
+        'f4a8/6/8/a6h,b8h,c6h,c7v,d4h,f4h': 'e4',
+        'f4c6/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e4',
+        'f4c6/3/9/a5h,a6h,c5h,c7h,d6v,e7h,f4h,g7v': 'e4',
+        'f4c8/4/8/a6h,b8h,c6h,c7h,d7v,e7h,f3v,f5v': 'f3',
+        'f4d9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e4',
+        'f4e9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'g4',
+        'f4f6/5/8/c4h,e4h,f6h,f7v,g5h,g8h,h6h': 'f3',
+        'f4f9/8/7/d5v,e6h,f3v,f5v,f7v': 'f3',
+        'f4g2/1/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,h4v': 'g4',
+        'f4g6/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'g5h',
+        'f4g8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'g4',
+        'f4i8/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'e4',
+        'f5c4/0/6/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e7h,f4h,f6h,g5v,g7v': 'g5',
+        'f5c8/1/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v': 'h4h',
+        'f5c8/4/9/a6h,b8h,c6h,c7h,d7v,e7h,f5v': 'f4',
+        'f5d6/8/7/c5h,d6v,d8v,e6h,f4v': 'f4',
+        'f5d7/5/7/b6v,c5h,c7v,c8h,d6v,d8v,e6h,f4v': 'f4',
+        'f5d7/7/7/b6v,c5h,d6v,d8v,e6h,f4v': 'c7v',
+        'f5d8/0/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h': 'g5',
+        'f5d8/6/7/b6v,c5h,c7v,d6v,d8v,e6h,f4v': 'b8h',
+        'f5e3/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'e5',
+        'f5f6/8/7/d4v,d5h,e3h,e6v,g2h': 'g5',
+        'f5f9/8/8/d5v,e6h,f5v,f7v': 'f4',
+        'f6b6/0/6/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g6h': 'g6',
+        'f6c5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g6',
+        'f6c6/6/6/a5h,b7h,c5h,c6v,d7h,f5h,f7h,g6v': 'e6',
+        'f6c6/7/7/a5h,c5h,c6v,d7h,f7h,g6v': 'b7h',
+        'f6e7/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'e6',
+        'f6f4/0/8/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g8h,h6h': 'g6',
+        'f6i7/0/6/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f5v,f7v,g6h,h3h': 'f5',
+        'f7f6/7/5/d4v,d5h,e1h,e3h,e6v,f7h,g2h,h7h': 'f1v',
+        'f7f6/8/6/d4v,d5h,e3h,e6v,f7h,g2h': 'h7v',
+        'f7h6/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'g7',
+        'f7i6/1/7/a5h,b3h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'f4v',
+        'f7i7/0/7/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'f6',
+        'f8e6/0/8/a4h,b2h,b3v,d2h,d7v,e6h,e8h,f1h,f2h,f3v,f5v,h1h': 'g8',
+        'f8e6/4/7/c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,h3h': 'f7',
+        'f8f6/3/7/c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'f5h',
+        'f8g6/2/7/a5h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'f7',
+        'f8h6/1/7/a5h,b3h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'f7',
+        'f8i6/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'e8',
+        'g1h2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g2',
+        'g1i2/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'b5v',
+        'g2a7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'g3',
+        'g2f2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'h2',
+        'g2i3/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'g3a8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'h3',
+        'g3e6/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f3',
+        'g3e8/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'd7h',
+        'g3f9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f3',
+        'g3g2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g1',
+        'g3h9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'g4',
+        'g4c9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f4',
+        'g4d9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'g5',
+        'g4e7/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f4',
+        'g4e9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'd8h',
+        'g4f6/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f4',
+        'g4g2/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h4',
+        'g4g6/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g3',
+        'g4g9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f4',
+        'g4h8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'h4',
+        'g4i9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'g3',
+        'g5b6/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g6',
+        'g5b7/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'h5',
+        'g5c3/0/6/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e7h,f4h,f6h,g5v,g7v': 'f5',
+        'g5c9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'h5',
+        'g5d3/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'f5',
+        'g5e5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g6',
+        'g5e8/0/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h': 'h5',
+        'g5f6/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g4',
+        'g5g4/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g3',
+        'g5g4/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h5',
+        'g5i2/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h5',
+        'g6b5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g5',
+        'g6b6/0/5/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g5v,g6h': 'f6',
+        'g6b8/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'g5',
+        'g6c3/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'g5',
+        'g6d5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g5',
+        'g6f5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g5',
+        'g6f7/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'f6',
+        'g6g4/0/8/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g8h,h6h': 'g5',
+        'g6i3/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h6',
+        'g7f5/5/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h3v,h5v,h7h': 'h7',
+        'g7f5/6/4/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h7h': 'g6',
+        'g7f5/7/5/d4v,d5h,e1h,e3h,e6v,f7h,g2h,h7h': 'f1v',
+        'g7f6/4/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h1h,h3v,h5v,h7h': 'h7',
+        'g7h6/0/2/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'g8',
+        'g8b5/0/2/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v,h8h': 'g9',
+        'g8d6/0/8/a4h,b2h,b3v,d2h,d7v,e6h,e8h,f1h,f2h,f3v,f5v,h1h': 'g9',
+        'g8h6/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'f8',
+        'h2g2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'h3',
+        'h2i4/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'h3a7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'g3',
+        'h3h2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'h4',
+        'h4b9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'g4',
+        'h4g3/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h5',
+        'h4h3/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'h2',
+        'h4h7/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'h5',
+        'h5a7/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i5',
+        'h5c8/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'i5',
+        'h5f3/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h6',
+        'h5f8/0/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h': 'i5',
+        'h5h4/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i5',
+        'h5h6/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'h7',
+        'h6c8/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'h5',
+        'h6f4/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h7',
+        'h6g7/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'g6',
+        'h6i4/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i6',
+        'h7f6/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'h7g4/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h8',
+        'h7g6/4/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h1h,h3v,h5v,h7h': 'i7',
+        'h7h5/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'h8',
+        'h8c5/0/2/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v,h8h': 'g8',
+        'h8h4/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h9',
+        'h8h5/5/0/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g4v,g6v': 'h9',
+        'i2i5/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'i3b7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'h3',
+        'i3i6/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'i4b8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'h4',
+        'i4i7/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'i5a6/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i6',
+        'i5g8/0/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h': 'i6',
+        'i5h7/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'b5v',
+        'i5i4/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i3',
+        'i6b6/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i7',
+        'i6g7/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'i6g8/0/3/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h,h6h': 'h6',
+        'i6i5/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h6',
+        'i7c6/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i8',
+        'i7f7/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
+        'i8c6/0/2/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v,h8h': 'h8'
+        /*LEARNED_DATA_END*/});
+
       function bookSq(x, y, flipY, mirror) {
         const nx = mirror ? 8 - x : x;
         const ny = flipY ? 8 - y : y;
@@ -3437,6 +4102,13 @@
           '/' + pm.walls + '/' + po.walls + '/' + wallNotes.join(',');
       }
 
+      // 실제 수를 차례인 쪽 시점의 정규화 북 표기로 변환 (denormalizeBookMove의 역변환)
+      function normalizeBookMove(move, flipY, mirror) {
+        if (!move) return '';
+        if (move.type === 'wall') return bookWall(move.wx, move.wy, move.orientation, flipY, mirror);
+        return bookSq(move.x, move.y, flipY, mirror);
+      }
+
       // 정규화된 북 응답 표기를 실제 보드 좌표의 수로 복원
       function denormalizeBookMove(note, flipY, mirror) {
         const mv = Engine.notationToMove(note);
@@ -3456,11 +4128,38 @@
         };
       }
 
+      // 학습 북(사용자 → 내장) 조회: 정확히 같은 국면이면 수 번호와 무관하게 사용
+      function probeLearnedBook(state, opts) {
+        const me = state.currentPlayer;
+        const flipY = state.players[me].goalValue === 0;
+        const books = [];
+        if (opts.learnedBook && typeof opts.learnedBook === 'object') books.push(opts.learnedBook);
+        books.push(LEARNED_BOOK);
+        for (let b = 0; b < books.length; b++) {
+          for (let m = 0; m < 2; m++) {
+            const mirror = m === 1;
+            const note = books[b][getOpeningBookKey(state, mirror)];
+            if (typeof note !== 'string') continue;
+            const mv = denormalizeBookMove(note, flipY, mirror);
+            if (!mv) continue;
+            let next;
+            try {
+              next = Engine.applyMove(state, mv);
+            } catch (e) {
+              continue;
+            }
+            return { move: mv, notation: Engine.moveToNotation(mv), score: next.winner === me ? EVAL_WEIGHTS.WIN_SCORE : 0, depth: 0, book: true, learned: true };
+          }
+        }
+        return null;
+      }
+
       function probeOpeningBook(state, options) {
         const opts = options || {};
         if (opts.useBook === false || state.mode !== 2) return null;
         if ((opts.difficulty || 'medium') === 'easy') return null;
-        if (state.turnCount > OPENING_BOOK_MAX_TURN || state.walls.length > 8) return null;
+        // 오프닝 북(6초 탐색, 가중치 변화) 우선 → 없으면 학습 북
+        if (state.turnCount > OPENING_BOOK_MAX_TURN || state.walls.length > 8) return probeLearnedBook(state, opts);
 
         const me = state.currentPlayer;
         const flipY = state.players[me].goalValue === 0;
@@ -3497,7 +4196,7 @@
             book: true
           };
         }
-        return null;
+        return probeLearnedBook(state, opts);
       }
 
       function chooseMove2P(state, options) {
@@ -3562,13 +4261,14 @@
           };
         }
 
-        // 보통(깊이 5, 0.9초) 및 어려움(반복 심화 최대 16수, 2.5초)
+        // 보통(깊이 7, 0.85초) 및 어려움(반복 심화 최대 16수, 2.5초)
+        // 2026-12-06: 보통 깊이 5→7. 사용자 기보 분석에서 보통이 손해 수 56개 중 21개를 그대로 반복 → 깊이 7은 기존 보통 상대 200판 144승 (+164 Elo)
         const timeLimitMs = typeof opts.timeLimitMs === 'number'
           ? opts.timeLimitMs
           : (DIFFICULTY_LIMITS[difficulty] || 900);
         const maxDepth = typeof opts.maxDepth === 'number'
           ? opts.maxDepth
-          : (difficulty === 'medium' ? 5 : 16);
+          : (difficulty === 'medium' ? 7 : 16);
 
         const startTime = Date.now();
         searchDeadline = startTime + timeLimitMs;
@@ -4040,10 +4740,35 @@
         };
       }
 
+      // 기보 학습: 한 국면을 깊게 탐색해 정규화된 학습 북 항목 { key, note, score, depth } 반환 (2인 전용)
+      function learnPosition(state, options) {
+        if (!state || state.mode !== 2 || state.winner !== null) return null;
+        const opts = options || {};
+        clearTT();
+        const res = chooseMove2P(state, {
+          difficulty: 'hard',
+          timeLimitMs: opts.timeLimitMs || 3000,
+          maxDepth: 30,
+          deterministic: true,
+          useBook: false
+        });
+        if (!res || !res.move) return null;
+        const flipY = state.players[state.currentPlayer].goalValue === 0;
+        return {
+          key: getOpeningBookKey(state, false),
+          note: normalizeBookMove(res.move, flipY, false),
+          notation: res.notation,
+          score: res.score,
+          depth: res.depth
+        };
+      }
+
       return Object.freeze({
         EVAL_WEIGHTS: EVAL_WEIGHTS,
         clearTT: clearTT,
         chooseMove: chooseMove,
+        learnPosition: learnPosition,
+        learnedBook: LEARNED_BOOK,
         getOpeningBookKey: getOpeningBookKey,
         openingBook: OPENING_BOOK,
         evaluateState: evaluateState,
@@ -4075,6 +4800,8 @@
             '      self.postMessage({ id: m.id, ok: true, result: AI.chooseMove(m.state, m.options) });',
             '    } else if (m.type === "ANALYZE_GAME") {',
             '      self.postMessage({ id: m.id, ok: true, result: AI.analyzeGame(m.states, m.options) });',
+            '    } else if (m.type === "LEARN_POSITION") {',
+            '      self.postMessage({ id: m.id, ok: true, result: AI.learnPosition(m.state, m.options) });',
             '    }',
             '  } catch (err) {',
             '    self.postMessage({ id: m.id, ok: false, error: err && err.message ? err.message : String(err) });',
@@ -4110,6 +4837,8 @@
                     entry.resolve(syncCore.chooseMove(entry.state, entry.options));
                   } else if (entry.type === 'ANALYZE_GAME') {
                     entry.resolve(syncCore.analyzeGame(entry.states, entry.options));
+                  } else if (entry.type === 'LEARN_POSITION') {
+                    entry.resolve(syncCore.learnPosition(entry.state, entry.options));
                   } else {
                     entry.resolve(null);
                   }
@@ -4182,8 +4911,27 @@
         });
       }
 
+      function learnPositionAsync(state, options) {
+        const id = reqSeq++;
+        const opts = options || {};
+        if (spawnWorker() && worker) {
+          return new Promise(function (resolve, reject) {
+            pendingMap.set(id, { resolve: resolve, reject: reject, type: 'LEARN_POSITION', state: state, options: opts });
+            worker.postMessage({ id: id, type: 'LEARN_POSITION', state: state, options: opts });
+          });
+        }
+        return new Promise(function (resolve) {
+          setTimeout(function () {
+            resolve(syncCore.learnPosition(state, opts));
+          }, 20);
+        });
+      }
+
       return Object.freeze({
         EVAL_WEIGHTS: syncCore.EVAL_WEIGHTS,
+        learnPositionAsync: learnPositionAsync,
+        getBookKey: syncCore.getOpeningBookKey,
+        learnedBookBuiltin: syncCore.learnedBook,
         chooseMoveSync: syncCore.chooseMove,
         openingBook: syncCore.openingBook,
         evaluateStateSync: syncCore.evaluateState,
@@ -4201,6 +4949,13 @@
       const STORAGE_ACTIVE_KEY = 'quoridor_active_game_v1';
       const STORAGE_RECORDS_KEY = 'quoridor_finished_records_v1';
       const STORAGE_THEME_KEY = 'quoridor_theme_pref_v1';
+      const STORAGE_PIECE_KEY = 'quoridor_piece_theme_v1';
+      const STORAGE_BOARD_KEY = 'quoridor_board_theme_v1';
+      const PIECE_STYLES = ['classic', 'fish', 'cat', 'penguin', 'chick', 'photo'];
+      const BOARD_THEMES = ['wood', 'ocean', 'sakura', 'forest', 'night', 'candy', 'stone'];
+      const STORAGE_LEARNED_KEY = 'quoridor_learned_book_v1';
+      const MAX_RECORDS = 200;
+      const LEARN_MS_PER_POSITION = 4000; // 실전(보통 0.9초 · 어려움 2.5초)보다 깊게
 
       const SVG_SIZE = 700;
       const FRAME_PAD = 38;
@@ -4238,6 +4993,8 @@
       let hintData = null;        // { move, notation }
       let showPaths = false;
       let themePref = 'auto';     // 'auto' | 'light' | 'dark'
+      // 말 모양: 'classic' 동그라미 | 'fish' 물고기 캐릭터 | 'photo' 사용자 사진 (사진이 없는 쪽은 물고기로 대체)
+      let pieceTheme = { style: 'classic', me: null, opp: null };
 
       // 온라인 대국 상태 (방장 = P0 진영, 참가자 = P1 진영)
       let onlineSeat = 0;
@@ -4314,6 +5071,14 @@
       const selectFirst = document.getElementById('select-first');
       const btnNewGame = document.getElementById('btn-new-game');
       const chkPaths = document.getElementById('chk-paths');
+      const selectPiece = document.getElementById('select-piece');
+      const selectBoard = document.getElementById('select-board');
+      const piecePhotoRow = document.getElementById('piece-photo-row');
+      const filePieceMe = document.getElementById('file-piece-me');
+      const filePieceOpp = document.getElementById('file-piece-opp');
+      const thumbPieceMe = document.getElementById('thumb-piece-me');
+      const thumbPieceOpp = document.getElementById('thumb-piece-opp');
+      const btnPieceClear = document.getElementById('btn-piece-clear');
       const historyList = document.getElementById('history-list');
       const plyCounter = document.getElementById('ply-counter');
 
@@ -4324,6 +5089,12 @@
       const notationIoText = document.getElementById('notation-io-text');
       const ioFeedback = document.getElementById('io-feedback');
       const savedGamesList = document.getElementById('saved-games-list');
+      const bulkNotationText = document.getElementById('bulk-notation-text');
+      const bulkFeedback = document.getElementById('bulk-feedback');
+      const learnStatus = document.getElementById('learn-status');
+      const learnProgressWrap = document.getElementById('learn-progress-wrap');
+      const learnProgressFill = document.getElementById('learn-progress-fill');
+      const btnLearnStop = document.getElementById('btn-learn-stop');
       const helpModal = document.getElementById('help-modal');
       const onlineModal = document.getElementById('online-modal');
       const onlineStatus = document.getElementById('online-status');
@@ -4406,6 +5177,13 @@
       function initBoardLayers() {
         clearNode(svg);
 
+        // 사진 말용 원형 클립 (말 그룹 좌표 기준 중심 0,0)
+        const defs = svgEl('defs');
+        const clip = svgEl('clipPath', { id: 'piece-photo-clip', clipPathUnits: 'userSpaceOnUse' });
+        clip.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 17.5 }));
+        defs.appendChild(clip);
+        svg.appendChild(defs);
+
         // 나무 외곽 프레임 및 홈 바닥
         svg.appendChild(svgEl('rect', {
           x: 0, y: 0, width: SVG_SIZE, height: SVG_SIZE, rx: 16,
@@ -4478,6 +5256,263 @@
         svg.appendChild(layerPawns);
       }
 
+      // ---- 말 모양 테마 (기본 / 물고기 친구들 / 사진) ----
+      function pieceRoleOf(playerIndex) {
+        return playerIndex === gameConfig.humanPlayer ? 'me' : 'opp';
+      }
+
+      function appendPieceFace(g, playerIndex, style) {
+        const role = pieceRoleOf(playerIndex);
+        if (pieceTheme.style === 'photo' && pieceTheme[role]) {
+          g.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 17.5, fill: '#fff' }));
+          const img = svgEl('image', {
+            x: -17.5, y: -17.5, width: 35, height: 35,
+            preserveAspectRatio: 'xMidYMid slice',
+            'clip-path': 'url(#piece-photo-clip)'
+          });
+          img.setAttribute('href', pieceTheme[role]);
+          g.appendChild(img);
+          return;
+        }
+        if (pieceTheme.style !== 'classic') {
+          const kind = pieceTheme.style === 'photo' ? 'fish' : pieceTheme.style;
+          g.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 17.5, fill: '#fffaf2' }));
+          g.appendChild(kind === 'cat' ? buildCatCharacter(role, style)
+            : kind === 'penguin' ? buildPenguinCharacter(role, style)
+            : kind === 'chick' ? buildChickCharacter(role, style)
+            : buildFishCharacter(role, style));
+          return;
+        }
+        g.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 10.5, fill: style.light, opacity: '0.55' }));
+      }
+
+      // 오리지널 물고기 캐릭터: 'me' = 지느러미 머리 물고기, 'opp' = 리본 단 물고기. 몸 색은 진영 색.
+      function buildFishCharacter(role, style) {
+        const f = svgEl('g');
+        // 꼬리
+        f.appendChild(svgEl('path', {
+          d: 'M8 1 L17 -7 Q15 1 17 9 Z',
+          fill: style.fill, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': '0.8', 'stroke-linejoin': 'round'
+        }));
+        // 등지느러미 / 리본
+        if (role === 'me') {
+          f.appendChild(svgEl('path', {
+            d: 'M-8 -8 Q-4 -17 4 -14 Q2 -10 3 -8 Z',
+            fill: style.fill, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': '0.8'
+          }));
+        }
+        // 몸통
+        f.appendChild(svgEl('ellipse', {
+          cx: -2, cy: 1, rx: 12, ry: 10,
+          fill: style.fill, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': '0.8'
+        }));
+        // 배 (밝은 색)
+        f.appendChild(svgEl('ellipse', { cx: -3, cy: 5.5, rx: 8, ry: 4.5, fill: '#ffffff', opacity: '0.55' }));
+        // 비늘 무늬
+        f.appendChild(svgEl('path', {
+          d: 'M3 -3 q2 2 0 4 M6 -1 q2 2 0 4',
+          fill: 'none', stroke: 'rgba(255,255,255,0.6)', 'stroke-width': '1', 'stroke-linecap': 'round'
+        }));
+        // 옆지느러미
+        f.appendChild(svgEl('path', {
+          d: 'M0 4 Q4 7 2 10 Q-1 8 0 4 Z',
+          fill: style.light, stroke: 'rgba(0,0,0,0.2)', 'stroke-width': '0.6'
+        }));
+        // 눈
+        f.appendChild(svgEl('circle', { cx: -7, cy: -2, r: 4.2, fill: '#ffffff', stroke: 'rgba(0,0,0,0.3)', 'stroke-width': '0.6' }));
+        f.appendChild(svgEl('circle', { cx: -7.6, cy: -1.6, r: 2.4, fill: '#2a2522' }));
+        f.appendChild(svgEl('circle', { cx: -8.4, cy: -2.6, r: 0.9, fill: '#ffffff' }));
+        if (role === 'opp') {
+          // 속눈썹
+          f.appendChild(svgEl('path', {
+            d: 'M-10.5 -5 l-1.6 -1.4 M-8.6 -6.2 l-0.8 -1.8 M-6.4 -6.3 l0 -1.9',
+            stroke: '#2a2522', 'stroke-width': '0.8', 'stroke-linecap': 'round'
+          }));
+        }
+        // 볼터치
+        f.appendChild(svgEl('ellipse', { cx: -4, cy: 3.4, rx: 2, ry: 1.2, fill: '#ff8fa3', opacity: '0.75' }));
+        // 입
+        f.appendChild(svgEl('path', {
+          d: 'M-13 2.5 Q-11.5 4.5 -10 2.8',
+          fill: 'none', stroke: '#2a2522', 'stroke-width': '0.9', 'stroke-linecap': 'round'
+        }));
+        if (role === 'opp') {
+          // 머리 리본
+          const bow = svgEl('g', { transform: 'translate(-3 -10) rotate(-12)' });
+          bow.appendChild(svgEl('path', { d: 'M0 0 L-6 -4 L-6 4 Z', fill: '#ff6f91', stroke: '#c94468', 'stroke-width': '0.7', 'stroke-linejoin': 'round' }));
+          bow.appendChild(svgEl('path', { d: 'M0 0 L6 -4 L6 4 Z', fill: '#ff6f91', stroke: '#c94468', 'stroke-width': '0.7', 'stroke-linejoin': 'round' }));
+          bow.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 1.8, fill: '#ffd1dc', stroke: '#c94468', 'stroke-width': '0.6' }));
+          f.appendChild(bow);
+        }
+        return f;
+      }
+
+      // 공용: 리본 (상대 말 표시용)
+      function buildBow(tx, ty, rot) {
+        const bow = svgEl('g', { transform: 'translate(' + tx + ' ' + ty + ') rotate(' + rot + ')' });
+        bow.appendChild(svgEl('path', { d: 'M0 0 L-5.5 -3.6 L-5.5 3.6 Z', fill: '#ff6f91', stroke: '#c94468', 'stroke-width': '0.7', 'stroke-linejoin': 'round' }));
+        bow.appendChild(svgEl('path', { d: 'M0 0 L5.5 -3.6 L5.5 3.6 Z', fill: '#ff6f91', stroke: '#c94468', 'stroke-width': '0.7', 'stroke-linejoin': 'round' }));
+        bow.appendChild(svgEl('circle', { cx: 0, cy: 0, r: 1.7, fill: '#ffd1dc', stroke: '#c94468', 'stroke-width': '0.6' }));
+        return bow;
+      }
+
+      function appendFaceEyes(f, lx, rx, y, lashes) {
+        [lx, rx].forEach(function (x) {
+          f.appendChild(svgEl('circle', { cx: x, cy: y, r: 1.9, fill: '#2a2522' }));
+          f.appendChild(svgEl('circle', { cx: x - 0.6, cy: y - 0.7, r: 0.6, fill: '#ffffff' }));
+        });
+        if (lashes) {
+          f.appendChild(svgEl('path', {
+            d: 'M' + (lx - 2.2) + ' ' + (y - 1.6) + ' l-1.3 -1 M' + (rx + 2.2) + ' ' + (y - 1.6) + ' l1.3 -1',
+            stroke: '#2a2522', 'stroke-width': '0.8', 'stroke-linecap': 'round'
+          }));
+        }
+      }
+
+      // 오리지널 고양이: 진영 색 얼굴·수염, 'opp'는 방울 목걸이
+      function buildCatCharacter(role, style) {
+        const f = svgEl('g');
+        const edge = 'rgba(0,0,0,0.25)';
+        f.appendChild(svgEl('path', { d: 'M-11 -3 L-10 -15 L-3 -9 Z', fill: style.fill, stroke: edge, 'stroke-width': '0.8', 'stroke-linejoin': 'round' }));
+        f.appendChild(svgEl('path', { d: 'M11 -3 L10 -15 L3 -9 Z', fill: style.fill, stroke: edge, 'stroke-width': '0.8', 'stroke-linejoin': 'round' }));
+        f.appendChild(svgEl('path', { d: 'M-9.5 -5 L-9 -12 L-5 -8.5 Z', fill: '#ffb3c4' }));
+        f.appendChild(svgEl('path', { d: 'M9.5 -5 L9 -12 L5 -8.5 Z', fill: '#ffb3c4' }));
+        f.appendChild(svgEl('ellipse', { cx: 0, cy: 1, rx: 12.5, ry: 11, fill: style.fill, stroke: edge, 'stroke-width': '0.8' }));
+        f.appendChild(svgEl('ellipse', { cx: 0, cy: 5.5, rx: 6.5, ry: 4.5, fill: '#ffffff', opacity: '0.7' }));
+        appendFaceEyes(f, -4.5, 4.5, 0, role === 'opp');
+        f.appendChild(svgEl('path', { d: 'M-1.2 3.2 L1.2 3.2 L0 4.6 Z', fill: '#ff8fa3' }));
+        f.appendChild(svgEl('path', { d: 'M-2.6 5.6 Q-1.3 7 0 5.4 Q1.3 7 2.6 5.6', fill: 'none', stroke: '#2a2522', 'stroke-width': '0.8', 'stroke-linecap': 'round' }));
+        f.appendChild(svgEl('path', { d: 'M-6 3.5 L-12 2.5 M-6 5 L-12 5.5 M6 3.5 L12 2.5 M6 5 L12 5.5', stroke: 'rgba(42,37,34,0.6)', 'stroke-width': '0.6', 'stroke-linecap': 'round' }));
+        f.appendChild(svgEl('ellipse', { cx: -7, cy: 3.5, rx: 1.8, ry: 1, fill: '#ff8fa3', opacity: '0.7' }));
+        f.appendChild(svgEl('ellipse', { cx: 7, cy: 3.5, rx: 1.8, ry: 1, fill: '#ff8fa3', opacity: '0.7' }));
+        if (role === 'opp') {
+          // 방울 목걸이
+          f.appendChild(svgEl('path', { d: 'M-7 10 Q0 13.5 7 10', fill: 'none', stroke: '#ff6f91', 'stroke-width': '1.8', 'stroke-linecap': 'round' }));
+          f.appendChild(svgEl('circle', { cx: 0, cy: 12.6, r: 2.2, fill: '#ffd24a', stroke: '#b8860b', 'stroke-width': '0.6' }));
+        }
+        return f;
+      }
+
+      // 오리지널 펭귄: 진영 색 몸, 흰 얼굴·배, 'me'는 털모자 방울, 'opp'는 리본
+      function buildPenguinCharacter(role, style) {
+        const f = svgEl('g');
+        const edge = 'rgba(0,0,0,0.25)';
+        f.appendChild(svgEl('ellipse', { cx: -5, cy: 13, rx: 3, ry: 1.6, fill: '#f5a623' }));
+        f.appendChild(svgEl('ellipse', { cx: 5, cy: 13, rx: 3, ry: 1.6, fill: '#f5a623' }));
+        f.appendChild(svgEl('path', { d: 'M-10 0 Q-15 6 -12 10 Q-9 7 -9 3 Z', fill: style.fill, stroke: edge, 'stroke-width': '0.7' }));
+        f.appendChild(svgEl('path', { d: 'M10 0 Q15 6 12 10 Q9 7 9 3 Z', fill: style.fill, stroke: edge, 'stroke-width': '0.7' }));
+        f.appendChild(svgEl('ellipse', { cx: 0, cy: 0, rx: 10.5, ry: 13, fill: style.fill, stroke: edge, 'stroke-width': '0.8' }));
+        f.appendChild(svgEl('path', { d: 'M0 -7 Q-8 -8 -7.5 0 Q-7 10 0 11 Q7 10 7.5 0 Q8 -8 0 -7 Z', fill: '#ffffff' }));
+        appendFaceEyes(f, -3.5, 3.5, -2.5, role === 'opp');
+        f.appendChild(svgEl('path', { d: 'M-2 0.5 L2 0.5 L0 3 Z', fill: '#f5a623', stroke: '#c47d0e', 'stroke-width': '0.5', 'stroke-linejoin': 'round' }));
+        f.appendChild(svgEl('ellipse', { cx: -5.2, cy: 1.5, rx: 1.5, ry: 0.9, fill: '#ff8fa3', opacity: '0.7' }));
+        f.appendChild(svgEl('ellipse', { cx: 5.2, cy: 1.5, rx: 1.5, ry: 0.9, fill: '#ff8fa3', opacity: '0.7' }));
+        if (role === 'opp') {
+          f.appendChild(buildBow(5, -11, 15));
+        } else {
+          f.appendChild(svgEl('path', { d: 'M-8 -8.5 Q0 -18 8 -8.5 Z', fill: '#ffffff', stroke: edge, 'stroke-width': '0.6' }));
+          f.appendChild(svgEl('rect', { x: -8.5, y: -9.5, width: 17, height: 2.6, rx: 1.3, fill: style.light }));
+          f.appendChild(svgEl('circle', { cx: 0, cy: -15.5, r: 2, fill: style.light }));
+        }
+        return f;
+      }
+
+      // 오리지널 병아리: 노란 몸, 'me'는 진영 색 모자, 'opp'는 진영 색 리본
+      function buildChickCharacter(role, style) {
+        const f = svgEl('g');
+        const edge = 'rgba(150,110,0,0.45)';
+        f.appendChild(svgEl('path', { d: 'M-1 -12 Q0 -16 2 -13 Q4 -15 3.5 -11', fill: 'none', stroke: '#e0b200', 'stroke-width': '1.2', 'stroke-linecap': 'round' }));
+        f.appendChild(svgEl('circle', { cx: 0, cy: 1, r: 12.5, fill: '#ffd84d', stroke: edge, 'stroke-width': '0.8' }));
+        f.appendChild(svgEl('path', { d: 'M7 3 Q13 4 10 9 Q7 8 6 5 Z', fill: '#ffc61a', stroke: edge, 'stroke-width': '0.6' }));
+        appendFaceEyes(f, -4, 3, -1, role === 'opp');
+        f.appendChild(svgEl('path', { d: 'M-2.6 2 L1.6 2 L-0.5 5 Z', fill: '#ff8a1f', stroke: '#c95f00', 'stroke-width': '0.5', 'stroke-linejoin': 'round' }));
+        f.appendChild(svgEl('ellipse', { cx: -7, cy: 3, rx: 1.8, ry: 1.1, fill: '#ff8fa3', opacity: '0.75' }));
+        f.appendChild(svgEl('ellipse', { cx: 6, cy: 3, rx: 1.8, ry: 1.1, fill: '#ff8fa3', opacity: '0.75' }));
+        if (role === 'opp') {
+          const bow = buildBow(-6, -9, -15);
+          bow.querySelectorAll('path').forEach(function (pth) { pth.setAttribute('fill', style.fill); });
+          f.appendChild(bow);
+        } else {
+          f.appendChild(svgEl('path', { d: 'M-9 -7 Q-1 -16 8 -8 Z', fill: style.fill, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': '0.6' }));
+          f.appendChild(svgEl('path', { d: 'M5 -9.5 Q12 -9 13 -7 Q9 -6.5 6 -7 Z', fill: style.fill, stroke: 'rgba(0,0,0,0.25)', 'stroke-width': '0.6' }));
+        }
+        return f;
+      }
+
+      function applyBoardTheme(name) {
+        const t = BOARD_THEMES.indexOf(name) >= 0 ? name : 'wood';
+        if (t === 'wood') document.documentElement.removeAttribute('data-board');
+        else document.documentElement.setAttribute('data-board', t);
+        selectBoard.value = t;
+        try { localStorage.setItem(STORAGE_BOARD_KEY, t); } catch (e) {}
+      }
+
+      function loadPieceTheme() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_PIECE_KEY) || 'null');
+          if (raw && typeof raw === 'object') {
+            pieceTheme.style = PIECE_STYLES.indexOf(raw.style) >= 0 ? raw.style : 'classic';
+            pieceTheme.me = typeof raw.me === 'string' && raw.me.indexOf('data:image/') === 0 ? raw.me : null;
+            pieceTheme.opp = typeof raw.opp === 'string' && raw.opp.indexOf('data:image/') === 0 ? raw.opp : null;
+          }
+        } catch (e) {}
+      }
+
+      function savePieceTheme() {
+        try {
+          localStorage.setItem(STORAGE_PIECE_KEY, JSON.stringify(pieceTheme));
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function syncPieceControls() {
+        selectPiece.value = pieceTheme.style;
+        piecePhotoRow.style.display = pieceTheme.style === 'photo' ? '' : 'none';
+        thumbPieceMe.style.backgroundImage = pieceTheme.me ? 'url("' + pieceTheme.me + '")' : '';
+        thumbPieceOpp.style.backgroundImage = pieceTheme.opp ? 'url("' + pieceTheme.opp + '")' : '';
+      }
+
+      function applyPieceTheme() {
+        syncPieceControls();
+        const st = activeState();
+        if (st) {
+          rebuildGoalMarkersAndPawns(st, true);
+          renderDynamicBoard(false);
+        }
+      }
+
+      // 고른 사진을 가운데 정사각형으로 잘라 160px JPEG로 줄여 저장 (localStorage 용량 절약)
+      function readPiecePhoto(file, role) {
+        if (!file || !/^image\//.test(file.type)) return;
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = function () {
+          const size = 160;
+          const c = document.createElement('canvas');
+          c.width = size;
+          c.height = size;
+          const ctx = c.getContext('2d');
+          const side = Math.min(img.naturalWidth, img.naturalHeight);
+          const sx = (img.naturalWidth - side) / 2;
+          const sy = (img.naturalHeight - side) / 2;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          URL.revokeObjectURL(url);
+          pieceTheme[role] = c.toDataURL('image/jpeg', 0.85);
+          pieceTheme.style = 'photo';
+          if (!savePieceTheme()) window.alert('사진을 저장하지 못했습니다 (저장 공간 부족). 이번 접속에서만 보입니다.');
+          applyPieceTheme();
+        };
+        img.onerror = function () {
+          URL.revokeObjectURL(url);
+          window.alert('이 사진은 불러올 수 없습니다. 다른 사진을 골라 주세요.');
+        };
+        img.src = url;
+      }
+
       function rebuildGoalMarkersAndPawns(state, instant) {
         clearNode(layerGoals);
         clearNode(layerPawns);
@@ -4536,11 +5571,9 @@
             stroke: 'rgba(255,255,255,0.55)',
             'stroke-width': '2'
           });
-          const inner = svgEl('circle', { cx: 0, cy: 0, r: 10.5, fill: style.light, opacity: '0.55' });
-
           g.appendChild(shadow);
           g.appendChild(body);
-          g.appendChild(inner);
+          appendPieceFace(g, i, style);
           layerPawns.appendChild(g);
           pawnEls.push({ group: g, body: body });
 
@@ -5279,7 +6312,7 @@
         const minVisualDelay = 170;
         const tStart = Date.now();
 
-        AIManager.requestMoveAsync(state, { difficulty: gameConfig.difficulty }).then(function (res) {
+        AIManager.requestMoveAsync(state, { difficulty: gameConfig.difficulty, learnedBook: learnedBookForAI() }).then(function (res) {
           if (myToken !== aiTaskToken || isReplayMode) return;
           const elapsed = Date.now() - tStart;
           const remain = Math.max(0, minVisualDelay - elapsed);
@@ -5383,12 +6416,13 @@
 
         AIManager.requestMoveAsync(state, {
           difficulty: 'hard',
-          timeLimitMs: 1200
+          timeLimitMs: 1200,
+          learnedBook: learnedBookForAI()
         }).then(function (res) {
           if (token !== aiTaskToken || isReplayMode) return;
           isHintThinking = false;
           if (res && res.move) {
-            hintData = { move: res.move, notation: res.book ? res.notation + ' · 정석' : res.notation };
+            hintData = { move: res.move, notation: res.learned ? res.notation + ' · 학습' : res.book ? res.notation + ' · 정석' : res.notation };
           }
           renderPanel();
           renderDynamicBoard(false);
@@ -6147,7 +7181,10 @@
 
       // localStorage 자동 저장 / 복원 / 대국 기록 관리 / 텍스트 기보 입출력
       function serializeNotationText(state, cfg) {
-        const header = '[모드:' + cfg.modeKey + ' 선공:' + cfg.actualFirst + '] ';
+        // 선공은 실제 첫 수를 둔 진영에서 가져옴 (리플레이 중인 다른 대국을 복사할 때 현재 대국 설정이 섞이던 문제 방지)
+        const firstMover = state.history.length > 0 ? state.history[0].player : cfg.actualFirst;
+        const modeKey = state.mode === 4 ? '4p-ai' : (cfg.modeKey === '4p-ai' ? '2p-ai' : cfg.modeKey);
+        const header = '[모드:' + modeKey + ' 선공:' + firstMover + '] ';
         const step = state.mode;
         const parts = [];
         for (let i = 0; i < state.history.length; i += step) {
@@ -6188,18 +7225,37 @@
           throw new Error('유효한 기보 수순이 없습니다.');
         }
 
-        let cur = Engine.createInitialState({ mode: modeNum, firstPlayer: firstPlayer, playerNames: names });
-        const built = [cur];
+        const parsedMoves = [];
         for (let i = 0; i < tokens.length; i++) {
           const parsed = Engine.notationToMove(tokens[i]);
           if (!parsed) {
             throw new Error((i + 1) + '번째 기보 표기 오류: "' + tokens[i] + '"');
           }
-          cur = Engine.applyMove(cur, parsed);
-          built.push(cur);
+          parsedMoves.push(parsed);
         }
 
-        return { states: built, modeKey: modeKey, firstPlayer: firstPlayer };
+        // 머리말의 선공이 틀렸거나 없을 때(예전 버전에서 복사한 기보) 2인 대국은 반대 선공으로도 재생해 봄
+        const tryOrder = [firstPlayer];
+        if (modeNum === 2) tryOrder.push(1 - firstPlayer);
+        let lastErr = null;
+        for (let t = 0; t < tryOrder.length; t++) {
+          try {
+            let cur = Engine.createInitialState({ mode: modeNum, firstPlayer: tryOrder[t], playerNames: names });
+            const built = [cur];
+            for (let i = 0; i < parsedMoves.length; i++) {
+              try {
+                cur = Engine.applyMove(cur, parsedMoves[i]);
+              } catch (err) {
+                throw new Error((i + 1) + '번째 수 "' + tokens[i] + '"를 둘 수 없습니다: ' + (err && err.message ? err.message : err));
+              }
+              built.push(cur);
+            }
+            return { states: built, modeKey: modeKey, firstPlayer: tryOrder[t] };
+          } catch (err) {
+            if (!lastErr) lastErr = err;
+          }
+        }
+        throw lastErr;
       }
 
       function saveActiveGameToStorage() {
@@ -6306,9 +7362,202 @@
             actualFirst: gameConfig.actualFirst,
             notationText: serializeNotationText(finalState, gameConfig)
           });
-          if (list.length > 40) list.length = 40;
+          if (list.length > MAX_RECORDS) list.length = MAX_RECORDS;
           localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(list));
         } catch (e) {}
+      }
+
+      // ---- 여러 기보 한 번에 넣기 · 기보 학습 ----
+      let learnedBook = {};      // { 정규화 국면 키: 정규화 수 } — 이 기기에서 학습한 내용
+      let learnedMeta = {};      // { 키: 탐색 깊이 } — 더 깊게 다시 학습했을 때만 덮어씀
+      let learnJob = null;       // { cancelled, done, total }
+
+      function loadLearnedBook() {
+        try {
+          const raw = JSON.parse(localStorage.getItem(STORAGE_LEARNED_KEY) || 'null');
+          if (raw && raw.book && typeof raw.book === 'object') {
+            learnedBook = raw.book;
+            learnedMeta = raw.meta && typeof raw.meta === 'object' ? raw.meta : {};
+          }
+        } catch (e) {}
+      }
+
+      function saveLearnedBook() {
+        try {
+          localStorage.setItem(STORAGE_LEARNED_KEY, JSON.stringify({ v: 1, book: learnedBook, meta: learnedMeta }));
+          return true;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function learnedBookForAI() {
+        return Object.keys(learnedBook).length > 0 ? learnedBook : null;
+      }
+
+      function updateLearnStatus(extra) {
+        const n = Object.keys(learnedBook).length;
+        learnStatus.textContent = (extra ? extra + ' · ' : '') + '학습한 국면: ' + n + '개';
+      }
+
+      // 붙여넣은 텍스트를 한 판씩 나눔: [모드:…] 머리말 기준, 없으면 빈 줄 기준
+      function splitBulkNotation(text) {
+        const src = String(text || '').replace(/\r/g, '');
+        let chunks;
+        if (/\[모드:/.test(src)) {
+          chunks = src.split(/(?=\[모드:)/);
+        } else {
+          chunks = src.split(/\n\s*\n/);
+        }
+        // 판마다 머리말과 기보 표기(e2, e3h …)만 남기고 날짜·승패 같은 다른 글자는 무시
+        return chunks.map(function (c) {
+          const h = c.match(/\[모드:[a-z0-9-]+\s+선공:\d+\]/i);
+          const body = h ? c.slice(c.indexOf(h[0]) + h[0].length) : c;
+          const toks = body.replace(/\d+\./g, ' ').split(/[\s,;]+/).filter(function (t) { return /^[a-i][1-9][hv]?$/i.test(t); });
+          return toks.length ? (h ? h[0] + ' ' : '') + toks.join(' ').toLowerCase() : '';
+        }).filter(Boolean);
+      }
+
+      function movesKeyOf(states) {
+        const last = states[states.length - 1];
+        return last.history.map(function (h) { return h.notation; }).join(' ');
+      }
+
+      // 붙여넣은 대국들을 완료 기록에 추가 (같은 수순은 한 번만)
+      function importBulkGames(text) {
+        const chunks = splitBulkNotation(text);
+        const list = loadFinishedRecords();
+        const known = {};
+        for (let i = 0; i < list.length; i++) {
+          try { known[movesKeyOf(parseAndBuildStatesFromText(list[i].notationText).states)] = true; } catch (e) {}
+        }
+        const games = [];
+        const errors = [];
+        let added = 0;
+        let dup = 0;
+        const pad = function (n) { return String(n).padStart(2, '0'); };
+        const now = new Date();
+        const dateStr = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()) + ' ' + pad(now.getHours()) + ':' + pad(now.getMinutes());
+        const newItems = [];
+        for (let i = 0; i < chunks.length; i++) {
+          let loaded;
+          try {
+            loaded = parseAndBuildStatesFromText(chunks[i]);
+          } catch (err) {
+            errors.push((i + 1) + '번째 판: ' + (err && err.message ? err.message : err));
+            continue;
+          }
+          games.push(loaded);
+          const key = movesKeyOf(loaded.states);
+          if (known[key]) { dup++; continue; }
+          known[key] = true;
+          const last = loaded.states[loaded.states.length - 1];
+          const mk = loaded.modeKey;
+          const resultLabel = last.winner === null ? '미완료'
+            : mk === '2p-local' ? last.players[last.winner].name + ' 승'
+            : mk === '2p-online' ? last.players[last.winner].name + ' 승'
+            : (last.winner === 0 ? '승리' : '패배 (' + last.players[last.winner].name + ' 승)');
+          newItems.push({
+            id: Date.now() + '_' + i + '_' + Math.floor(Math.random() * 1000),
+            dateStr: dateStr + ' 가져옴',
+            modeKey: mk,
+            modeLabel: mk === '4p-ai' ? '4인 (vs AI 3)' : mk === '2p-local' ? '2인 로컬' : mk === '2p-online' ? '2인 온라인' : '2인 (vs AI)',
+            diffLabel: '-',
+            resultLabel: resultLabel,
+            turnCount: last.turnCount,
+            actualFirst: loaded.firstPlayer,
+            notationText: serializeNotationText(last, { modeKey: mk, actualFirst: loaded.firstPlayer }),
+            imported: true
+          });
+          added++;
+        }
+        const merged = newItems.reverse().concat(list);
+        if (merged.length > MAX_RECORDS) merged.length = MAX_RECORDS;
+        try { localStorage.setItem(STORAGE_RECORDS_KEY, JSON.stringify(merged)); } catch (e) {}
+        return { games: games, added: added, dup: dup, errors: errors, total: chunks.length };
+      }
+
+      function describeImport(r) {
+        let msg = r.total + '판 중 ' + r.added + '판 추가';
+        if (r.dup) msg += ', ' + r.dup + '판은 이미 있음';
+        if (r.errors.length) msg += ', ' + r.errors.length + '판 오류 (' + r.errors[0] + (r.errors.length > 1 ? ' 외' : '') + ')';
+        return msg;
+      }
+
+      // 학습할 국면 고르기: AI가 둔 국면 전부 (2인 vs AI는 상단 AI, 사람끼리 대국은 양쪽 모두).
+      // 같은 국면(좌우 대칭 포함)은 한 번만, 이미 학습한 국면은 건너뜀.
+      function collectLearnTargets(games) {
+        const targets = [];
+        const seen = {};
+        for (let g = 0; g < games.length; g++) {
+          const states = games[g].states;
+          if (!states.length || states[0].mode !== 2) continue;
+          const bothSides = games[g].modeKey !== '2p-ai';
+          for (let i = 0; i < states.length - 1; i++) {
+            const st = states[i];
+            if (st.winner !== null) break;
+            if (!bothSides && st.currentPlayer !== 1) continue;
+            const key = AIManager.getBookKey(st, false);
+            const keyM = AIManager.getBookKey(st, true);
+            if (seen[key] || seen[keyM] || learnedBook[key] || learnedBook[keyM]) continue;
+            seen[key] = true;
+            targets.push({ st: st, played: states[i + 1].lastMove ? states[i + 1].lastMove.notation : '' });
+          }
+        }
+        return targets;
+      }
+
+      function setLearnUI(running) {
+        btnLearnStop.style.display = running ? '' : 'none';
+        learnProgressWrap.style.display = running ? '' : 'none';
+        document.getElementById('btn-bulk-learn').disabled = running;
+        document.getElementById('btn-learn-records').disabled = running;
+        document.getElementById('btn-learn-clear').disabled = running;
+      }
+
+      function runLearning(games) {
+        if (learnJob) return;
+        const targets = collectLearnTargets(games);
+        if (targets.length === 0) {
+          updateLearnStatus('새로 배울 국면이 없습니다');
+          return;
+        }
+        const job = { cancelled: false, done: 0, total: targets.length, changed: 0 };
+        learnJob = job;
+        setLearnUI(true);
+        const tick = function () {
+          const pct = Math.round(job.done / job.total * 100);
+          learnProgressFill.style.width = pct + '%';
+          const leftSec = Math.ceil((job.total - job.done) * LEARN_MS_PER_POSITION / 1000);
+          updateLearnStatus('학습 중 ' + job.done + '/' + job.total + ' (약 ' + (leftSec >= 60 ? Math.ceil(leftSec / 60) + '분' : leftSec + '초') + ' 남음)');
+        };
+        const finish = function (msg) {
+          learnJob = null;
+          setLearnUI(false);
+          if (!saveLearnedBook()) msg += ' (저장 공간 부족으로 일부만 저장됨)';
+          updateLearnStatus(msg);
+        };
+        const step = function () {
+          if (job.cancelled) { finish('학습 멈춤 · ' + job.done + '국면 완료'); return; }
+          if (job.done >= job.total) { finish('학습 완료 · ' + job.total + '국면 중 ' + job.changed + '곳에서 더 나은 수 발견'); return; }
+          tick();
+          const target = targets[job.done];
+          AIManager.learnPositionAsync(target.st, { timeLimitMs: LEARN_MS_PER_POSITION }).then(function (r) {
+            if (job.cancelled) { finish('학습 멈춤 · ' + job.done + '국면 완료'); return; }
+            if (r && r.key && r.note) {
+              learnedBook[r.key] = r.note;
+              learnedMeta[r.key] = r.depth || 0;
+              if (target.played !== r.notation) job.changed++;
+            }
+            job.done++;
+            if (job.done % 5 === 0) saveLearnedBook();
+            setTimeout(step, 30);
+          }).catch(function () {
+            job.done++;
+            setTimeout(step, 30);
+          });
+        };
+        step();
       }
 
       function renderRecordsModal() {
@@ -6763,6 +8012,29 @@
           renderDynamicBoard(false);
         });
 
+        selectBoard.addEventListener('change', function () {
+          applyBoardTheme(selectBoard.value);
+        });
+        selectPiece.addEventListener('change', function () {
+          pieceTheme.style = selectPiece.value;
+          savePieceTheme();
+          applyPieceTheme();
+        });
+        filePieceMe.addEventListener('change', function () {
+          readPiecePhoto(filePieceMe.files && filePieceMe.files[0], 'me');
+          filePieceMe.value = '';
+        });
+        filePieceOpp.addEventListener('change', function () {
+          readPiecePhoto(filePieceOpp.files && filePieceOpp.files[0], 'opp');
+          filePieceOpp.value = '';
+        });
+        btnPieceClear.addEventListener('click', function () {
+          pieceTheme.me = null;
+          pieceTheme.opp = null;
+          savePieceTheme();
+          applyPieceTheme();
+        });
+
         btnTheme.addEventListener('click', cycleTheme);
         btnMute.addEventListener('click', function () {
           AudioSys.toggleMute();
@@ -6825,6 +8097,37 @@
             ioFeedback.textContent = err && err.message ? err.message : '기보 파싱에 실패했습니다.';
           }
         });
+        document.getElementById('btn-bulk-add').addEventListener('click', function () {
+          const r = importBulkGames(bulkNotationText.value);
+          bulkFeedback.textContent = describeImport(r);
+          renderRecordsModal();
+        });
+        document.getElementById('btn-bulk-learn').addEventListener('click', function () {
+          const r = importBulkGames(bulkNotationText.value);
+          bulkFeedback.textContent = describeImport(r);
+          renderRecordsModal();
+          if (r.games.length) runLearning(r.games);
+        });
+        document.getElementById('btn-learn-records').addEventListener('click', function () {
+          const list = loadFinishedRecords();
+          const games = [];
+          for (let i = 0; i < list.length; i++) {
+            try { games.push(parseAndBuildStatesFromText(list[i].notationText)); } catch (e) {}
+          }
+          runLearning(games);
+        });
+        btnLearnStop.addEventListener('click', function () {
+          if (learnJob) learnJob.cancelled = true;
+        });
+        document.getElementById('btn-learn-clear').addEventListener('click', function () {
+          if (learnJob) return;
+          if (!window.confirm('이 기기에서 AI가 학습한 국면 ' + Object.keys(learnedBook).length + '개를 모두 지울까요? (기보 기록은 그대로 남습니다)')) return;
+          learnedBook = {};
+          learnedMeta = {};
+          saveLearnedBook();
+          updateLearnStatus('');
+        });
+
         document.getElementById('btn-clear-records').addEventListener('click', function () {
           try { localStorage.removeItem(STORAGE_RECORDS_KEY); } catch (e) {}
           renderRecordsModal();
@@ -6971,6 +8274,11 @@
 
         installAppleTouchIcon();
         updateMuteButton();
+        loadPieceTheme();
+        syncPieceControls();
+        try { applyBoardTheme(localStorage.getItem(STORAGE_BOARD_KEY) || 'wood'); } catch (e) { applyBoardTheme('wood'); }
+        loadLearnedBook();
+        updateLearnStatus('');
         initBoardLayers();
         bindEvents();
 
@@ -7865,6 +9173,38 @@
           results.push({
             category: 'AI 반복 회피',
             name: '같은 국면을 되풀이하는 왕복 수를 고르지 않음',
+            detail: err && err.message ? err.message : String(err),
+            status: 'FAIL'
+          });
+        }
+
+        // 기보 학습 북: 사용자 학습 북 우선 적용 · 상하 반전 정규화 · 쉬움 미사용 · 내장 학습 북 전 항목 키 형식 검증
+        try {
+          let st = Engine.createInitialState({ mode: 2, firstPlayer: 1 });
+          // 오프닝 북 범위(12수)를 벗어난 국면에서 확인 (오프닝 북이 학습 북보다 우선)
+          ['e8', 'e2', 'e7', 'e3', 'd7', 'd3', 'd8', 'd2', 'e8', 'e2', 'e7', 'e3', 'd7', 'd3'].forEach(function (n) { st = Engine.applyMove(st, n); });
+          const key = AIManager.getBookKey(st, false);
+          const fake = {};
+          fake[key] = 'b2h'; // 차례인 AI(상단) 시점 정규화 표기 → 실제 보드에서는 b7h
+          const hit = AIManager.chooseMoveSync(st, { difficulty: 'medium', learnedBook: fake });
+          assertCondition(hit && hit.learned === true && hit.notation === 'b7h', '사용자 학습 북 미적용/좌표 변환 오류: ' + (hit && hit.notation));
+          const easy = AIManager.chooseMoveSync(st, { difficulty: 'easy', learnedBook: fake });
+          assertCondition(!easy.learned, '쉬움 난이도에서 학습 북이 사용됨');
+          const builtin = AIManager.learnedBookBuiltin;
+          const bKeys = Object.keys(builtin);
+          for (let i = 0; i < bKeys.length; i++) {
+            assertCondition(/^[a-i][1-9][a-i][1-9]\/\d+\/\d+\//.test(bKeys[i]) && /^[a-i][1-9][hv]?$/.test(builtin[bKeys[i]]), '내장 학습 북 형식 오류: ' + bKeys[i]);
+          }
+          results.push({
+            category: '기보 학습',
+            name: '학습 북 우선 적용 · 시점 변환 · 쉬움 미사용 · 내장 학습 북 형식',
+            detail: '학습 수 b2h → 실제 ' + hit.notation + ' · 내장 학습 북 ' + bKeys.length + '개 국면 형식 확인',
+            status: 'PASS'
+          });
+        } catch (err) {
+          results.push({
+            category: '기보 학습',
+            name: '학습 북 우선 적용 · 시점 변환 · 쉬움 미사용 · 내장 학습 북 형식',
             detail: err && err.message ? err.message : String(err),
             status: 'FAIL'
           });
