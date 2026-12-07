@@ -2521,17 +2521,21 @@
     /* ============================================================================
      * SECTION 2: AI (PVS Negamax + 알파베타 + 반복 심화 + Zobrist TT + 다중 최단경로 DAG + 방어벽 탐색)
      * ============================================================================ */
-    function createAICore(Engine) {
+    function createAICore(Engine, tuning) {
+      // tuning: 자동 튜닝 도구(tools/tune_eval.mjs)만 쓰는 선택 인자 { PATH_DIFF_W1, TURN_BONUS, …, WALL_SCALE(%), LAST_WALL_BONUS }. 게임에서는 생략
+      const TUNE = tuning || {};
+      const tv = function (name, def) { return typeof TUNE[name] === 'number' ? TUNE[name] : def; };
       // 튜닝 가능한 평가 함수 가중치 상수
       const EVAL_WEIGHTS = Object.freeze({
         WIN_SCORE: 100000,
         ZERO_WALL_WIN_BASE: 60000,
-        PATH_DIFF_W1: 110,      // (상대 최단거리 - 내 최단거리) * w1
+        PATH_DIFF_W1: tv('PATH_DIFF_W1', 110),      // (상대 최단거리 - 내 최단거리) * w1
         WALL_DIFF_W2: 56,       // 남은 벽 기본 가중치 w2 (무분별한 벽 소모 억제)
-        TURN_BONUS: 48,         // 현재 차례 보정
-        JUMP_TEMPO_BONUS: 90,   // 인접 시 즉시 점프 이득 보너스 (상대 코앞 진입 악수 차단)
-        BLOCKED_STEP_PENALTY: 75,
+        TURN_BONUS: tv('TURN_BONUS', 48),         // 현재 차례 보정
+        JUMP_TEMPO_BONUS: tv('JUMP_TEMPO_BONUS', 90),   // 인접 시 즉시 점프 이득 보너스 (상대 코앞 진입 악수 차단)
+        BLOCKED_STEP_PENALTY: tv('BLOCKED_STEP_PENALTY', 75),
         FLEXIBILITY_W: 10,      // 전진 선택지(열린 방향 수) 보너스
+        PROGRESS_W: tv('PROGRESS_W', 2), // 양쪽 전진 행 수 차이 가중치 (동점 타이브레이커)
         REPETITION_PENALTY: 350 // 동일 국면(Zobrist 해시) 반복 억제 페널티
       });
 
@@ -2540,6 +2544,11 @@
       // 대전 측정: 기존 대비 수당 200ms 1.4배 +164 Elo, 2.3배는 1.4배 대비 +123, 3배는 2.3배 대비 +89 (4배·5.5배는 하락),
       // 수당 600ms에서 3배 vs 기존 120판 109승 9패 2무 (+417 Elo). 곡선 모양(선형/더 오목)은 이보다 약함.
       const WALL_CURVE = new Int16Array([0, 216, 402, 570, 726, 870, 1008, 1140, 1266, 1389, 1506]);
+      if (typeof TUNE.WALL_SCALE === 'number' || typeof TUNE.LAST_WALL_BONUS === 'number') {
+        for (let i = 1; i < WALL_CURVE.length; i++) {
+          WALL_CURVE[i] = Math.round(WALL_CURVE[i] * tv('WALL_SCALE', 100) / 100) + tv('LAST_WALL_BONUS', 0);
+        }
+      }
 
       const DIFFICULTY_LIMITS = Object.freeze({
         easy: 60,
@@ -3293,7 +3302,7 @@
         const myProgress = me === 0 ? sPy[0] : (8 - sPy[1]);
         const oppProgress = opp === 0 ? sPy[0] : (8 - sPy[1]);
 
-        return pathTerm + wallTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * 2;
+        return pathTerm + wallTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_W;
       }
 
       function makeCodeMove(code) {
