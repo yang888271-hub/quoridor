@@ -2650,6 +2650,61 @@
       const sWalls = new Int8Array(2);
       const sHWalls = new Array(64).fill(false);
       const sVWalls = new Array(64).fill(false);
+      // 벽 비트마스크(행 단위)와 비트 병렬 BFS: 탐색 시간 대부분이던 칸 단위 BFS를 대체 (결과는 bfsDistanceRaw와 동일)
+      // openD[r]: 행 r↔r+1 세로 이동 가능 열 비트, openR[r]: 행 r에서 x↔x+1 가로 이동 가능 비트, vRowBits[wy]: 세로벽 열 비트
+      const openD = new Int32Array(8).fill(0x1FF);
+      const openR = new Int32Array(9).fill(0xFF);
+      const vRowBits = new Int32Array(8);
+      const fbA = new Int32Array(9);
+      const fbB = new Int32Array(9);
+      function setHW(idx, v) {
+        sHWalls[idx] = v;
+        const r = idx >> 3;
+        let m = 0;
+        for (let wx = 0; wx < 8; wx++) if (sHWalls[r * 8 + wx]) m |= 3 << wx;
+        openD[r] = ~m & 0x1FF;
+      }
+      function setVW(idx, v) {
+        sVWalls[idx] = v;
+        const wy = idx >> 3;
+        let m = 0;
+        for (let wx = 0; wx < 8; wx++) if (sVWalls[wy * 8 + wx]) m |= 1 << wx;
+        vRowBits[wy] = m;
+        openR[wy] = ~(m | (wy > 0 ? vRowBits[wy - 1] : 0)) & 0xFF;
+        openR[wy + 1] = ~(m | (wy < 7 ? vRowBits[wy + 1] : 0)) & 0xFF;
+      }
+      function canStepFast(x, y, dx, dy) {
+        if (dy === 1) return y < 8 && ((openD[y] >> x) & 1) === 1;
+        if (dy === -1) return y > 0 && ((openD[y - 1] >> x) & 1) === 1;
+        if (dx === 1) return x < 8 && ((openR[y] >> x) & 1) === 1;
+        return x > 0 && ((openR[y] >> (x - 1)) & 1) === 1;
+      }
+      function fastDist(sx, sy, goalY) {
+        if (sy === goalY) return 0;
+        let cur = fbA, nxt = fbB;
+        cur.fill(0);
+        nxt.fill(0);
+        cur[sy] = 1 << sx;
+        let lo = sy, hi = sy;
+        for (let d = 1; d <= 81; d++) {
+          let changed = 0;
+          if (lo > 0) lo--;
+          if (hi < 8) hi++;
+          for (let r = lo; r <= hi; r++) {
+            const c = cur[r];
+            const o = openR[r];
+            let n = c | ((c & o) << 1) | ((c >> 1) & o);
+            if (r > 0) n |= cur[r - 1] & openD[r - 1];
+            if (r < 8) n |= cur[r + 1] & openD[r];
+            nxt[r] = n;
+            changed |= n ^ c;
+          }
+          if (nxt[goalY] !== 0) return d;
+          if (changed === 0) return -1;
+          const t = cur; cur = nxt; nxt = t;
+        }
+        return -1;
+      }
       let sTurn = 0;
       let sHashHi = 0;
       let sHashLo = 0;
@@ -2701,6 +2756,7 @@
           sHWalls[i] = state.hWalls[i];
           sVWalls[i] = state.vWalls[i];
         }
+        for (let r = 0; r < 8; r++) { setHW(r * 8, sHWalls[r * 8]); setVW(r * 8, sVWalls[r * 8]); }
         sTurn = state.currentPlayer;
         rootTurnCount = state.turnCount;
 
@@ -2771,7 +2827,7 @@
           for (let d = 0; d < 4; d++) {
             const dx = Engine.DIRS[d].dx;
             const dy = Engine.DIRS[d].dy;
-            if (!Engine.canStepRaw(sHWalls, sVWalls, cx, cy, dx, dy)) continue;
+            if (!canStepFast(cx, cy, dx, dy)) continue;
             const nsq = (cy + dy) * 9 + (cx + dx);
             if (outDist[nsq] === -1) {
               outDist[nsq] = nd;
@@ -2807,7 +2863,7 @@
           for (let d = 0; d < 4; d++) {
             const dx = Engine.DIRS[d].dx;
             const dy = Engine.DIRS[d].dy;
-            if (!Engine.canStepRaw(sHWalls, sVWalls, x1, y1, dx, dy)) continue;
+            if (!canStepFast(x1, y1, dx, dy)) continue;
             const x2 = x1 + dx;
             const y2 = y1 + dy;
             const nsq = y2 * 9 + x2;
@@ -2853,7 +2909,7 @@
         for (let d = 0; d < 4; d++) {
           const dx = Engine.DIRS[d].dx;
           const dy = Engine.DIRS[d].dy;
-          if (!Engine.canStepRaw(sHWalls, sVWalls, px, py, dx, dy)) continue;
+          if (!canStepFast(px, py, dx, dy)) continue;
           const ax = px + dx;
           const ay = py + dy;
           if (ax !== ox || ay !== oy) {
@@ -2861,15 +2917,15 @@
           } else {
             const jx = ax + dx;
             const jy = ay + dy;
-            if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, dx, dy)) {
+            if (canStepFast(ax, ay, dx, dy)) {
               pushUnique(jy * 9 + jx);
             } else {
               if (dx === 0) {
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, -1, 0)) pushUnique(ay * 9 + (ax - 1));
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 1, 0)) pushUnique(ay * 9 + (ax + 1));
+                if (canStepFast(ax, ay, -1, 0)) pushUnique(ay * 9 + (ax - 1));
+                if (canStepFast(ax, ay, 1, 0)) pushUnique(ay * 9 + (ax + 1));
               } else {
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, -1)) pushUnique((ay - 1) * 9 + ax);
-                if (Engine.canStepRaw(sHWalls, sVWalls, ax, ay, 0, 1)) pushUnique((ay + 1) * 9 + ax);
+                if (canStepFast(ax, ay, 0, -1)) pushUnique((ay - 1) * 9 + ax);
+                if (canStepFast(ax, ay, 0, 1)) pushUnique((ay + 1) * 9 + ax);
               }
             }
           }
@@ -2939,17 +2995,17 @@
             const ori = oriIdx === 0 ? 'H' : 'V';
             if (Engine.checkWallConflictRaw(sHWalls, sVWalls, wx, wy, ori) !== null) continue;
 
-            if (oriIdx === 0) sHWalls[idx] = true;
-            else sVWalls[idx] = true;
+            if (oriIdx === 0) setHW(idx, true);
+            else setVW(idx, true);
 
-            const myBlockedDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
+            const myBlockedDist = fastDist(sPx[me], sPy[me], sGoal[me]);
             let oppSelfOk = true;
             if (myBlockedDist >= myDist + 2) {
-              oppSelfOk = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]) >= 0;
+              oppSelfOk = fastDist(sPx[opp], sPy[opp], sGoal[opp]) >= 0;
             }
 
-            if (oriIdx === 0) sHWalls[idx] = false;
-            else sVWalls[idx] = false;
+            if (oriIdx === 0) setHW(idx, false);
+            else setVW(idx, false);
 
             if (myBlockedDist < 0 || !oppSelfOk) continue;
             const damage = myBlockedDist - myDist;
@@ -3028,7 +3084,7 @@
             const d = dirOrder[k];
             const dx = Engine.DIRS[d].dx;
             const dy = Engine.DIRS[d].dy;
-            if (!Engine.canStepRaw(sHWalls, sVWalls, cx, cy, dx, dy)) continue;
+            if (!canStepFast(cx, cy, dx, dy)) continue;
             const nx = cx + dx;
             const ny = cy + dy;
             const nsq = ny * 9 + nx;
@@ -3119,7 +3175,7 @@
 
           const nextMyDist = fullRootAnalysis
             ? plyMyDistArr[0][code]
-            : Engine.bfsDistanceRaw(sHWalls, sVWalls, nx, ny, 'y', sGoal[me]);
+            : fastDist(nx, ny, sGoal[me]);
           const stepGain = myDist - nextMyDist;
 
           // 상대 말 바로 코앞에 들어가 무료 점프를 헌납하는 수 감점
@@ -3127,11 +3183,11 @@
           if (Math.abs(nx - sPx[opp]) + Math.abs(ny - sPy[opp]) === 1) {
             const dxToMe = nx - sPx[opp];
             const dyToMe = ny - sPy[opp];
-            if (Engine.canStepRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], dxToMe, dyToMe)) {
+            if (canStepFast(sPx[opp], sPy[opp], dxToMe, dyToMe)) {
               const jx = nx + dxToMe;
               const jy = ny + dyToMe;
-              if (Engine.canStepRaw(sHWalls, sVWalls, nx, ny, dxToMe, dyToMe)) {
-                const oppJumpDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, jx, jy, 'y', sGoal[opp]);
+              if (canStepFast(nx, ny, dxToMe, dyToMe)) {
+                const oppJumpDist = fastDist(jx, jy, sGoal[opp]);
                 if (oppJumpDist >= 0 && oppJumpDist <= oppDist - 2) jumpRisk = 90;
               }
             }
@@ -3185,8 +3241,8 @@
               let dagSqueeze = 0;
 
               if (cutsOpp || cutsMy || oppDist <= 2) {
-                if (oriIdx === 0) sHWalls[idx] = true;
-                else sVWalls[idx] = true;
+                if (oriIdx === 0) setHW(idx, true);
+                else setVW(idx, true);
 
                 if (cutsOpp || oppDist <= 2) {
                   if (fullRootAnalysis) {
@@ -3197,15 +3253,15 @@
                       dagSqueeze = Math.max(0, oppDagEdges - newEdges);
                     }
                   } else {
-                    newOppDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]);
+                    newOppDist = fastDist(sPx[opp], sPy[opp], sGoal[opp]);
                   }
                 }
                 if (newOppDist >= 0 && (cutsMy || oppDist <= 2)) {
-                  newMyDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
+                  newMyDist = fastDist(sPx[me], sPy[me], sGoal[me]);
                 }
 
-                if (oriIdx === 0) sHWalls[idx] = false;
-                else sVWalls[idx] = false;
+                if (oriIdx === 0) setHW(idx, false);
+                else setVW(idx, false);
               }
 
               if (newOppDist < 0 || newMyDist < 0) continue;
@@ -3258,8 +3314,8 @@
         if (sPy[me] === sGoal[me]) return EVAL_WEIGHTS.WIN_SCORE;
         if (sPy[opp] === sGoal[opp]) return -EVAL_WEIGHTS.WIN_SCORE;
 
-        const dMe = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[me], sPy[me], 'y', sGoal[me]);
-        const dOpp = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[opp], sPy[opp], 'y', sGoal[opp]);
+        const dMe = fastDist(sPx[me], sPy[me], sGoal[me]);
+        const dOpp = fastDist(sPx[opp], sPy[opp], sGoal[opp]);
 
         const manhattan = Math.abs(sPx[0] - sPx[1]) + Math.abs(sPy[0] - sPy[1]);
         let tempoAdjust = 0;
@@ -3271,7 +3327,7 @@
           let bestNextD = 99;
           for (let i = 0; i < pCount; i++) {
             const sq = evalPawnCodes[i];
-            const nd = Engine.bfsDistanceRaw(sHWalls, sVWalls, sq % 9, (sq / 9) | 0, 'y', sGoal[me]);
+            const nd = fastDist(sq % 9, (sq / 9) | 0, sGoal[me]);
             if (nd >= 0 && nd < bestNextD) bestNextD = nd;
           }
           if (bestNextD === 0) {
@@ -3328,12 +3384,12 @@
 
         if (code < 200) {
           const idx = code - 100;
-          sHWalls[idx] = true;
+          setHW(idx, true);
           sHashHi ^= Z_WALL_H_HI[idx];
           sHashLo ^= Z_WALL_H_LO[idx];
         } else {
           const idx = code - 200;
-          sVWalls[idx] = true;
+          setVW(idx, true);
           sHashHi ^= Z_WALL_V_HI[idx];
           sHashLo ^= Z_WALL_V_LO[idx];
         }
@@ -3363,12 +3419,12 @@
 
         if (code < 200) {
           const idx = code - 100;
-          sHWalls[idx] = false;
+          setHW(idx, false);
           sHashHi ^= Z_WALL_H_HI[idx];
           sHashLo ^= Z_WALL_H_LO[idx];
         } else {
           const idx = code - 200;
-          sVWalls[idx] = false;
+          setVW(idx, false);
           sHashHi ^= Z_WALL_V_HI[idx];
           sHashLo ^= Z_WALL_V_LO[idx];
         }
@@ -3385,7 +3441,7 @@
         const opp = 1 - sTurn;
         if (sPy[opp] === sGoal[opp]) {
           // 패배 확정 수순에서도 내 목표에 최대한 가까이 전진하며 끝까지 저항하도록 잔여 거리 반영 (역주행 원천 차단!)
-          const remDist = Engine.bfsDistanceRaw(sHWalls, sVWalls, sPx[sTurn], sPy[sTurn], 'y', sGoal[sTurn]);
+          const remDist = fastDist(sPx[sTurn], sPy[sTurn], sGoal[sTurn]);
           return -(EVAL_WEIGHTS.WIN_SCORE - ply * 30 + Math.min(25, Math.max(0, remDist)));
         }
         if (sPy[sTurn] === sGoal[sTurn]) {
