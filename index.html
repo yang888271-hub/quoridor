@@ -2657,7 +2657,10 @@
       const vRowBits = new Int32Array(8);
       const fbA = new Int32Array(9);
       const fbB = new Int32Array(9);
+      // 벽 배치만의 Zobrist 해시(sWHi/sWLo): 거리 지도 캐시 키. setHW/setVW가 값이 바뀔 때만 갱신
+      let sWHi = 0, sWLo = 0;
       function setHW(idx, v) {
+        if (sHWalls[idx] !== v) { sWHi ^= Z_WALL_H_HI[idx]; sWLo ^= Z_WALL_H_LO[idx]; }
         sHWalls[idx] = v;
         const r = idx >> 3;
         let m = 0;
@@ -2665,6 +2668,7 @@
         openD[r] = ~m & 0x1FF;
       }
       function setVW(idx, v) {
+        if (sVWalls[idx] !== v) { sWHi ^= Z_WALL_V_HI[idx]; sWLo ^= Z_WALL_V_LO[idx]; }
         sVWalls[idx] = v;
         const wy = idx >> 3;
         let m = 0;
@@ -2704,6 +2708,114 @@
           const t = cur; cur = nxt; nxt = t;
         }
         return -1;
+      }
+      // 거리 지도 캐시: 같은 벽 배치에서는 목표까지의 거리가 81칸 모두 같으므로, 벽 배치별로
+      // 목표 행에서 거꾸로 한 번 BFS해 81칸 거리를 저장하고 이후엔 표만 읽는다(말 이동 노드는 대부분 적중).
+      const DC_SIZE = 1 << 14;
+      const dcKeyHi = new Int32Array(DC_SIZE * 2);
+      const dcKeyLo = new Int32Array(DC_SIZE * 2);
+      const dcValid = new Uint8Array(DC_SIZE * 2);
+      const dcDist = new Int8Array(DC_SIZE * 2 * 81);
+      function distFieldBase(goalY) {
+        const slot = ((sWLo ^ (sWHi >>> 13)) & (DC_SIZE - 1)) + (goalY === 0 ? 0 : DC_SIZE);
+        const base = slot * 81;
+        if (dcValid[slot] === 1 && dcKeyHi[slot] === sWHi && dcKeyLo[slot] === sWLo) return base;
+        dcDist.fill(-1, base, base + 81);
+        const cur = fbA, nxt = fbB;
+        cur.fill(0);
+        cur[goalY] = 0x1FF;
+        for (let x = 0; x < 9; x++) dcDist[base + goalY * 9 + x] = 0;
+        for (let d = 1; d <= 81; d++) {
+          let any = 0;
+          for (let r = 0; r < 9; r++) {
+            const c = cur[r];
+            const o = openR[r];
+            let n = c | ((c & o) << 1) | ((c >> 1) & o);
+            if (r > 0) n |= cur[r - 1] & openD[r - 1];
+            if (r < 8) n |= cur[r + 1] & openD[r];
+            nxt[r] = n;
+            let nb = n & ~c;
+            if (nb !== 0) {
+              any = 1;
+              const rb = base + r * 9;
+              while (nb !== 0) {
+                const low = nb & -nb;
+                dcDist[rb + (31 - Math.clz32(low))] = d;
+                nb ^= low;
+              }
+            }
+          }
+          if (any === 0) break;
+          for (let r = 0; r < 9; r++) cur[r] = nxt[r];
+        }
+        dcValid[slot] = 1; dcKeyHi[slot] = sWHi; dcKeyLo[slot] = sWLo;
+        return base;
+      }
+      function cDist(x, y, goalY) {
+        return dcDist[distFieldBase(goalY) + y * 9 + x];
+      }
+      // 최단 경로 개수 세기: 벽 하나가 막는 두 이동을 지나는 최단 경로 수를 빼도 남는 경로가 있으면
+      // 거리는 그대로이므로 BFS를 생략한다(남는 수는 실제보다 작거나 같게 계산되므로 '그대로' 판정은 항상 정확).
+      const spF = [new Float64Array(81), new Float64Array(81)];
+      const spG = [new Float64Array(81), new Float64Array(81)];
+      const spMark = [new Int32Array(81), new Int32Array(81)];
+      const spStamp = new Int32Array(2);
+      const spTotal = new Float64Array(2);
+      const spLayer = new Int8Array(81);
+      let spDB = [0, 0];
+      function prepPathCounts(p) {
+        const goalY = sGoal[p];
+        const base = distFieldBase(goalY);
+        spDB[p] = base;
+        const F = spF[p], G = spG[p], M = spMark[p];
+        const st = ++spStamp[p];
+        const s0 = sPy[p] * 9 + sPx[p];
+        if (dcDist[base + s0] <= 0) { spTotal[p] = 0; return; }
+        let n = 0, head = 0;
+        spLayer[n++] = s0; M[s0] = st; F[s0] = 1;
+        while (head < n) {
+          const c = spLayer[head++];
+          const cx = c % 9, cy = (c / 9) | 0;
+          const dc = dcDist[base + c];
+          if (dc === 0) continue;
+          const fc = F[c], t = dc - 1, oR = openR[cy];
+          let nb;
+          if (cx < 8 && ((oR >> cx) & 1) && dcDist[base + (nb = c + 1)] === t) { if (M[nb] !== st) { M[nb] = st; F[nb] = 0; spLayer[n++] = nb; } F[nb] += fc; }
+          if (cx > 0 && ((oR >> (cx - 1)) & 1) && dcDist[base + (nb = c - 1)] === t) { if (M[nb] !== st) { M[nb] = st; F[nb] = 0; spLayer[n++] = nb; } F[nb] += fc; }
+          if (cy < 8 && ((openD[cy] >> cx) & 1) && dcDist[base + (nb = c + 9)] === t) { if (M[nb] !== st) { M[nb] = st; F[nb] = 0; spLayer[n++] = nb; } F[nb] += fc; }
+          if (cy > 0 && ((openD[cy - 1] >> cx) & 1) && dcDist[base + (nb = c - 9)] === t) { if (M[nb] !== st) { M[nb] = st; F[nb] = 0; spLayer[n++] = nb; } F[nb] += fc; }
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const c = spLayer[i];
+          const dc = dcDist[base + c];
+          if (dc === 0) { G[c] = 1; continue; }
+          const cx = c % 9, cy = (c / 9) | 0;
+          let g = 0;
+          const t = dc - 1, oR = openR[cy];
+          if (cx < 8 && ((oR >> cx) & 1) && dcDist[base + c + 1] === t) g += G[c + 1];
+          if (cx > 0 && ((oR >> (cx - 1)) & 1) && dcDist[base + c - 1] === t) g += G[c - 1];
+          if (cy < 8 && ((openD[cy] >> cx) & 1) && dcDist[base + c + 9] === t) g += G[c + 9];
+          if (cy > 0 && ((openD[cy - 1] >> cx) & 1) && dcDist[base + c - 9] === t) g += G[c - 9];
+          G[c] = g;
+        }
+        spTotal[p] = G[s0];
+      }
+      function spEdge(p, u, v) {
+        const base = spDB[p], M = spMark[p], st = spStamp[p];
+        const du = dcDist[base + u], dv = dcDist[base + v];
+        if (dv === du - 1 && M[u] === st) return spF[p][u] * spG[p][v];
+        if (du === dv - 1 && M[v] === st) return spF[p][v] * spG[p][u];
+        return 0;
+      }
+      // 벽(가로/세로, idx)을 놓아도 p의 최단 경로가 하나 이상 남으면 true (벽을 놓기 전 상태에서 호출)
+      function wallKeepsDist(p, ori, idx) {
+        if (spTotal[p] <= 0) return false;
+        const wx = idx & 7, wy = idx >> 3;
+        const a = wy * 9 + wx;
+        let cut;
+        if (ori === 0) cut = spEdge(p, a, a + 9) + spEdge(p, a + 1, a + 10);
+        else cut = spEdge(p, a, a + 1) + spEdge(p, a + 9, a + 10);
+        return spTotal[p] - cut > 0.5;
       }
       let sTurn = 0;
       let sHashHi = 0;
@@ -2752,11 +2864,11 @@
           sGoal[p] = state.players[p].goalValue;
           sWalls[p] = state.players[p].walls;
         }
+        // 벽은 반드시 setHW/setVW로: 행 비트마스크(거리 계산)와 벽 배치 해시(거리 지도 캐시 키)를 함께 갱신
         for (let i = 0; i < 64; i++) {
-          sHWalls[i] = state.hWalls[i];
-          sVWalls[i] = state.vWalls[i];
+          setHW(i, !!state.hWalls[i]);
+          setVW(i, !!state.vWalls[i]);
         }
-        for (let r = 0; r < 8; r++) { setHW(r * 8, sHWalls[r * 8]); setVW(r * 8, sVWalls[r * 8]); }
         sTurn = state.currentPlayer;
         rootTurnCount = state.turnCount;
 
@@ -3054,6 +3166,11 @@
       const fastPrevScratch = new Int8Array(81);
       const fastDistScratch = new Int16Array(81);
 
+      // 방향 순서 상수 (Engine.DIRS와 같은 순서, 호출마다 배열을 만들지 않도록)
+      const ESP_DX = new Int8Array(4), ESP_DY = new Int8Array(4);
+      for (let d = 0; d < 4; d++) { ESP_DX[d] = Engine.DIRS[d].dx; ESP_DY[d] = Engine.DIRS[d].dy; }
+      const ESP_ORD_DOWN = new Int8Array([0, 2, 3, 1]);
+      const ESP_ORD_UP = new Int8Array([1, 2, 3, 0]);
       function extractSingleShortestPath(pIdx, outCells) {
         const sx = sPx[pIdx];
         const sy = sPy[pIdx];
@@ -3072,8 +3189,7 @@
 
         let endSq = -1;
         // 플레이어의 목표 방향을 최우선 탐색하도록 방향 순서 조정
-        const prefDy = goalY === 8 ? 1 : -1;
-        const dirOrder = prefDy === 1 ? [0, 2, 3, 1] : [1, 2, 3, 0];
+        const ord = goalY === 8 ? ESP_ORD_DOWN : ESP_ORD_UP;
 
         while (head < tail) {
           const sq = revQueue[head++];
@@ -3081,9 +3197,9 @@
           const cy = (sq / 9) | 0;
           const nd = fastDistScratch[sq] + 1;
           for (let k = 0; k < 4; k++) {
-            const d = dirOrder[k];
-            const dx = Engine.DIRS[d].dx;
-            const dy = Engine.DIRS[d].dy;
+            const d = ord[k];
+            const dx = ESP_DX[d];
+            const dy = ESP_DY[d];
             if (!canStepFast(cx, cy, dx, dy)) continue;
             const nx = cx + dx;
             const ny = cy + dy;
@@ -3175,7 +3291,7 @@
 
           const nextMyDist = fullRootAnalysis
             ? plyMyDistArr[0][code]
-            : fastDist(nx, ny, sGoal[me]);
+            : cDist(nx, ny, sGoal[me]);
           const stepGain = myDist - nextMyDist;
 
           // 상대 말 바로 코앞에 들어가 무료 점프를 헌납하는 수 감점
@@ -3187,7 +3303,7 @@
               const jx = nx + dxToMe;
               const jy = ny + dyToMe;
               if (canStepFast(nx, ny, dxToMe, dyToMe)) {
-                const oppJumpDist = fastDist(jx, jy, sGoal[opp]);
+                const oppJumpDist = cDist(jx, jy, sGoal[opp]);
                 if (oppJumpDist >= 0 && oppJumpDist <= oppDist - 2) jumpRisk = 90;
               }
             }
@@ -3212,6 +3328,8 @@
           }
 
           const wallCost = WALL_CURVE[sWalls[me]] - WALL_CURVE[sWalls[me] - 1];
+          let myCountsReady = false;
+          if (!fullRootAnalysis) prepPathCounts(opp);
           const isEarlyOpening = (rootTurnCount + ply) < 4 && oppDist >= 6;
           const wallCandidates = [];
 
@@ -3241,6 +3359,12 @@
               let dagSqueeze = 0;
 
               if (cutsOpp || cutsMy || oppDist <= 2) {
+                const keepOpp = !fullRootAnalysis && wallKeepsDist(opp, oriIdx, idx);
+                let keepMy = false;
+                if (!fullRootAnalysis && (cutsMy || oppDist <= 2)) {
+                  if (!myCountsReady) { prepPathCounts(me); myCountsReady = true; }
+                  keepMy = wallKeepsDist(me, oriIdx, idx);
+                }
                 if (oriIdx === 0) setHW(idx, true);
                 else setVW(idx, true);
 
@@ -3252,11 +3376,11 @@
                       const newEdges = analyzeShortestDAG(oppSq, tmpDistScratch, null, null);
                       dagSqueeze = Math.max(0, oppDagEdges - newEdges);
                     }
-                  } else {
+                  } else if (!keepOpp) {
                     newOppDist = fastDist(sPx[opp], sPy[opp], sGoal[opp]);
                   }
                 }
-                if (newOppDist >= 0 && (cutsMy || oppDist <= 2)) {
+                if (newOppDist >= 0 && (cutsMy || oppDist <= 2) && !keepMy) {
                   newMyDist = fastDist(sPx[me], sPy[me], sGoal[me]);
                 }
 
@@ -3314,8 +3438,8 @@
         if (sPy[me] === sGoal[me]) return EVAL_WEIGHTS.WIN_SCORE;
         if (sPy[opp] === sGoal[opp]) return -EVAL_WEIGHTS.WIN_SCORE;
 
-        const dMe = fastDist(sPx[me], sPy[me], sGoal[me]);
-        const dOpp = fastDist(sPx[opp], sPy[opp], sGoal[opp]);
+        const dMe = cDist(sPx[me], sPy[me], sGoal[me]);
+        const dOpp = cDist(sPx[opp], sPy[opp], sGoal[opp]);
 
         const manhattan = Math.abs(sPx[0] - sPx[1]) + Math.abs(sPy[0] - sPy[1]);
         let tempoAdjust = 0;
@@ -3327,7 +3451,7 @@
           let bestNextD = 99;
           for (let i = 0; i < pCount; i++) {
             const sq = evalPawnCodes[i];
-            const nd = fastDist(sq % 9, (sq / 9) | 0, sGoal[me]);
+            const nd = cDist(sq % 9, (sq / 9) | 0, sGoal[me]);
             if (nd >= 0 && nd < bestNextD) bestNextD = nd;
           }
           if (bestNextD === 0) {
@@ -3441,7 +3565,7 @@
         const opp = 1 - sTurn;
         if (sPy[opp] === sGoal[opp]) {
           // 패배 확정 수순에서도 내 목표에 최대한 가까이 전진하며 끝까지 저항하도록 잔여 거리 반영 (역주행 원천 차단!)
-          const remDist = fastDist(sPx[sTurn], sPy[sTurn], sGoal[sTurn]);
+          const remDist = cDist(sPx[sTurn], sPy[sTurn], sGoal[sTurn]);
           return -(EVAL_WEIGHTS.WIN_SCORE - ply * 30 + Math.min(25, Math.max(0, remDist)));
         }
         if (sPy[sTurn] === sGoal[sTurn]) {
@@ -3660,8 +3784,10 @@
       const LEARNED_BOOK = Object.freeze({/*LEARNED_DATA_BEGIN*/
         'a1a7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b1',
         'a2b7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a1',
+        'a3b2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'a4',
         'a3b7/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b3',
         'a3c7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a2',
+        'a4a2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'a5',
         'a4c7/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a3',
         'a4h7/4/7/b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'a5',
         'a4h7/4/7/b4h,b7h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b5h',
@@ -3671,17 +3797,20 @@
         'a5e2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'a4',
         'a5g7/4/7/b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'a6',
         'a5h7/4/6/a5h,b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b5',
+        'a6a4/6/7/a3v,b6h,b7h,b8h,c3h,d7h,e3h': 'a7',
         'a6a9/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a7',
         'a6b8/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b6',
         'a6c9/0/3/a1h,b3v,b5v,b6h,b7v,c1h,c2v,c4h,c8h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'a7',
         'a6c9/2/4/b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b6',
         'a6e8/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7',
+        'a7a3/6/7/a3v,b6h,b7h,b8h,c3h,d7h,e3h': 'a8',
         'a7b8/2/3/a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'a6h',
         'a7b9/0/3/a1h,b3v,b5v,b6h,b7v,c1h,c2v,c4h,c8h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'a8',
         'a7c6/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b7',
         'a7c8/1/3/a6h,a7h,b3v,b5h,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b7',
         'a7d8/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a8',
         'a7e7/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a8',
+        'a8a2/6/7/a3v,b6h,b7h,b8h,c3h,d7h,e3h': 'a9',
         'a8a9/0/3/a1h,b3v,b5v,b6h,b7v,c1h,c2v,c4h,c8h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'b9',
         'a8b8/0/3/a1h,b3v,b5v,b6h,b7v,c1h,c2v,c4h,c8h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'a9',
         'a8c8/1/4/a5h,a7v,b4h,b6h,b8v,c5h,c8h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a9',
@@ -3708,15 +3837,19 @@
         'b2f7/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
         'b2f9/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
         'b2g8/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
+        'b3a7/7/8/b7h,b8h,c3h,d7h,e3h': 'b4',
         'b3a8/5/0/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d2v,d3h,d7h,e4v,f5h,f7h,g6v': 'c3',
         'b3b8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'c3',
         'b3b9/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'b2',
+        'b3c2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'a3',
         'b3d2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b4',
         'b3d9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b4',
         'b3e8/0/4/a1h,b3v,b5v,b7v,c1h,c2v,c4h,c8h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'b4',
         'b3e9/2/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v,g6h': 'b2',
         'b3g7/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'b2',
         'b3i2/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b4',
+        'b4a6/6/7/a3v,b6h,b7h,b8h,c3h,d7h,e3h': 'a5v',
+        'b4a6/7/8/b7h,b8h,c3h,d7h,e3h': 'a3h',
         'b4c2/0/1/a3v,a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b5',
         'b4c6/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a4',
         'b4c9/2/5/b3v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b5',
@@ -3729,6 +3862,7 @@
         'b4i7/4/7/b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'a4',
         'b4i8/4/6/a3v,b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b3',
         'b4i8/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'b6h',
+        'b5a5/6/7/a3v,b6h,b7h,b8h,c3h,d7h,e3h': 'a6',
         'b5a6/5/2/a4h,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'c5',
         'b5a6/6/3/a5h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'a6h',
         'b5b6/5/3/a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b4',
@@ -3791,13 +3925,19 @@
         'c2g9/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'b2',
         'c2g9/7/2/b2h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v': 'd2',
         'c2g9/8/3/b2h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,g7v': 'd2',
+        'c2h2/3/2/c3v,c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,f8v,g4v,h1h,h2v': 'c3',
         'c2h9/7/3/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v': 'c3',
+        'c2i5/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'c3',
+        'c3a8/7/8/b7h,b8h,c3h,d7h,e3h': 'b3',
         'c3a9/2/5/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v,f6h,h6v': 'g7v',
         'c3a9/3/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v': 'f6h',
+        'c3b8/8/8/b7h,c3h,d7h,e3h': 'b8h',
         'c3b9/2/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f3v,f5v,f6h': 'h6h',
         'c3c7/2/4/a1h,b3v,b7v,c1h,c2v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c2',
         'c3c8/3/4/a1h,b3v,c1h,c2v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'b7v',
         'c3c8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'd3',
+        'c3c8/9/8/c3h,d7h,e3h': 'b7h',
+        'c3d2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'b3',
         'c3d2/0/2/a5h,a6h,b2h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'b3',
         'c3d3/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c4',
         'c3d4/0/9/a1h,a4h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c2',
@@ -3814,7 +3954,13 @@
         'c3f8/6/4/b3v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c2',
         'c3f9/2/6/c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'b3',
         'c3f9/6/3/b1v,b3v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'e2h',
+        'c3g2/3/2/c3v,c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,f8v,g4v,h1h,h2v': 'c4',
+        'c3g3/3/3/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,f8v,g4v,h1h,h2v': 'd3',
+        'c3g3/4/4/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,g4v,h2v': 'c2',
+        'c3g5/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'g4h',
         'c3h2/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h4v': 'b3',
+        'c3h5/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'd3',
+        'c3i4/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'd3',
         'c4c5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'd4',
         'c4c5/7/8/a3h,c3h,d4h,e3h,e5v': 'c6',
         'c4d2/0/3/a5h,a6h,b7v,b8h,c3v,c5h,c7h,d1v,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c3',
@@ -3836,7 +3982,13 @@
         'c4f7/4/4/a1h,b3v,c1h,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'e7v',
         'c4f8/5/4/a1h,b3v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c1h',
         'c4f9/6/4/b3v,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c3',
+        'c4g3/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'g2h',
+        'c4h4/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'c5',
+        'c4h5/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'c3',
         'c4h8/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'd4',
+        'c4i3/1/2/a5v,b3h,b4v,c5h,d3h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'd4',
+        'c4i3/1/4/a5v,b4v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'c3',
+        'c4i6/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'd4',
         'c4i8/0/9/a1h,c1h,c4h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd4',
         'c4i8/5/8/d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'c5',
         'c4i9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c5',
@@ -3864,8 +4016,11 @@
         'c5f7/4/6/a5h,b4h,b6h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'c6',
         'c5f8/2/5/a5h,a7v,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'd5',
         'c5f9/7/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'b5',
+        'c5g3/2/4/a5v,b4v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'g2h',
         'c5g7/4/5/a5h,b4h,b6h,c5h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'e5v',
+        'c5h3/1/4/a5v,b4v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'c4',
         'c5h9/7/0/c5h,d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g2v,g4v,g7v,h3v': 'b5',
+        'c5i7/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'c4',
         'c6b6/6/8/a3h,c3h,c4v,d4h,e3h,e5v': 'c7',
         'c6c2/0/5/a3h,a6v,a7h,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'd6',
         'c6c5/6/8/a3h,c3h,c4v,d4h,e3h,e5v': 'b5h',
@@ -3890,6 +4045,11 @@
         'c8g5/0/1/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'b8',
         'c8h5/0/0/a3h,a6h,a8v,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,e8h,f1v,f3v,f6h,g5h,g7v,g8h,h4h,h6h': 'b8',
         'd1c2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd2',
+        'd1e5/5/4/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,h2v': 'd2',
+        'd1e6/6/4/c4h,d2v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,h2v': 'd5v',
+        'd1e8/2/4/a6h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'd2',
+        'd1f5/4/4/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,g4v,h2v': 'd2',
+        'd1f6/7/4/c4h,d2v,e4h,e6h,f1v,f2h,f3v,f5h,h2v': 'c1',
         'd2b2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd3',
         'd2b3/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'e2',
         'd2b7/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'd3',
@@ -3909,7 +4069,9 @@
         'd2e5/0/5/a6h,b8h,c2h,c6h,c7h,d2v,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'c2',
         'd2e8/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'd3',
         'd2e8/5/7/a6h,b8h,c3v,c6h,c7v,d4h,e6h,f4h': 'f7v',
+        'd2e9/2/4/a6h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'd3',
         'd2e9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'c2',
+        'd2g5/4/4/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,g4v,h2v': 'c2',
         'd2g6/5/5/c3h,d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'e2',
         'd2g7/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
         'd2g7/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'd3',
@@ -3920,6 +4082,7 @@
         'd2g9/7/3/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v': 'c2',
         'd2g9/8/4/c3h,d3v,d5v,e6h,f1v,f3v,f5v,f7v': 'c2',
         'd2g9/8/4/d3v,d5v,e6h,f1v,f3v,f5v,f7v,g7v': 'c2',
+        'd2h3/3/2/c3v,c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,f8v,g4v,h1h,h2v': 'c2',
         'd2h6/0/4/a6h,b8h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'c2',
         'd2h6/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'c2',
         'd2h8/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'c2',
@@ -3951,8 +4114,10 @@
         'd3d8/10/9/e3h': 'd4',
         'd3d8/5/1/a2v,a5h,a6h,b1v,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'e3',
         'd3d8/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d8v,f4h': 'e3',
+        'd3d8/9/8/c3h,d7h,e3h': 'c3',
         'd3d9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'h4h',
         'd3d9/6/7/a6h,b8h,c3v,c6h,c7v,d4h,f4h': 'd8v',
+        'd3e2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'c3',
         'd3e3/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
         'd3e7/10/10/': 'd6h',
         'd3e7/10/9/e3h': 'd4',
@@ -3961,6 +4126,7 @@
         'd3e8/10/8/c3h,e3h': 'd7h',
         'd3e8/2/5/c2v,c4h,d5v,d7v,d8h,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'd2',
         'd3e8/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
+        'd3e9/2/3/a6h,c3v,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'd4',
         'd3e9/5/6/b3h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'd4',
         'd3e9/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'e3',
         'd3f4/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'd4',
@@ -3975,9 +4141,12 @@
         'd3f8/3/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v': 'f8h',
         'd3f8/5/6/b3h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'd4',
         'd3f8/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'f7v',
+        'd3f8/9/8/c4h,e4h,e6h': 'e3',
         'd3f9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd2',
         'd3f9/5/5/b3h,c4v,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'b5h',
         'd3f9/6/6/d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'b3h',
+        'd3g3/3/2/c3v,c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,f8v,g4v,h1h,h2v': 'd2',
+        'd3g4/4/4/c4h,d2v,d5v,e4h,e6h,f1v,f2h,f3v,f5h,f6v,g4v,h2v': 'c3',
         'd3g5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'd4',
         'd3g6/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'g5v',
         'd3g7/8/10/d6h,f6h': 'h6h',
@@ -4027,9 +4196,13 @@
         'd4e7/10/8/d4h,e3h': 'c4',
         'd4e7/8/8/e4v,e6h,f7v,g6v': 'd7v',
         'd4e8/7/8/e4v,e6h,f6v,f8v,g6v': 'd5',
+        'd4e8/9/8/c4h,e4h,e6h': 'd3',
+        'd4e9/2/2/a6h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'c2h',
         'd4e9/5/5/c3h,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'd8h',
         'd4f5/0/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g5v,g7v': 'c4',
         'd4f6/7/8/d5h,d6v,d8v,e6h,f5h': 'g5v',
+        'd4f7/4/7/d6v,d8v,e4h,e6h,f3v,g6h,g7h,h3h,h7v': 'g2h',
+        'd4f7/5/8/d6v,d8v,e4h,e6h,g6h,g7h,h7v': 'h3h',
         'd4f7/7/8/e4v,e6h,f6v,f8v,g6v': 'd5',
         'd4f7/9/8/e4v,e6h,g6v': 'f7v',
         'd4f8/5/5/c3h,c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c7v',
@@ -4037,8 +4210,10 @@
         'd4f8/7/10/d6h,f6h,h6h': 'd7v',
         'd4f8/8/8/e4v,e6h,f6v,g6v': 'f8v',
         'd4f8/8/8/e4v,e6h,f7v,g6v': 'd5',
+        'd4f9/1/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'e4',
         'd4f9/6/5/c4h,d3v,d5v,e6h,f3v,f5v,f7v,g8h,h8v': 'c3h',
         'd4f9/8/9/c4h,e6h,f7v': 'd3',
+        'd4g4/2/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g4h,g6h,g7h,h3h,h7v': 'c4',
         'd4g7/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
         'd4g7/7/10/d6h,f6h,h6h': 'd7v',
         'd4g8/6/7/d7v,e4v,e6h,f5h,f6v,f8v,g6v': 'd3',
@@ -4060,6 +4235,9 @@
         'd4h9/7/10/e6h,f7v,g7h': 'd5',
         'd4h9/7/2/d3v,d5v,e6h,f1v,f3v,f5v,f7v,f8h,g4v,g7v,h3v': 'd5',
         'd4h9/7/9/e4h,f6h,f7v,h6h': 'g8v',
+        'd4i2/1/2/a5v,b3h,b4v,c5h,d3h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'e4',
+        'd4i3/1/3/a5v,b4v,c5h,d3h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'c4',
+        'd4i5/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'd3',
         'd4i8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'c4',
         'd4i8/2/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h': 'd5',
         'd4i8/5/7/b4h,d4h,d6h,e7v,f6h,f8v,g7h,h6h': 'a3h',
@@ -4100,7 +4278,9 @@
         'd5e6/10/8/c6h,e3h': 'e5',
         'd5f2/0/5/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e5h,e6v,e7h,f4h,f6h,g5v,g7v': 'c5',
         'd5f5/9/9/c3h,e3h': 'g3h',
+        'd5f7/4/6/c5h,d6v,d8v,e4h,e6h,f3v,g6h,g7h,h3h,h7v': 'a5v',
         'd5f8/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'd5f8/3/6/a5v,c5h,d6v,d8v,e4h,e6h,f3v,g6h,g7h,h3h,h7v': 'e5',
         'd5f9/2/5/a5h,a7v,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'e5',
         'd5g8/7/9/c5h,e6h,f7v,g7h': 'e5',
         'd5g8/7/9/c6h,e6h,f7v,g7h': 'h8v',
@@ -4118,6 +4298,7 @@
         'd5i7/2/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h': 'h6v',
         'd5i8/1/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h,h6v': 'd6',
         'd5i8/2/6/a6h,c6h,c8h,d5h,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h': 'c4h',
+        'd5i8/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'd4',
         'd6c2/0/4/a3h,a6v,a7h,b7v,b8h,c3h,c6h,c8v,d5v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'd5',
         'd6c9/2/5/a5h,a7v,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'c6',
         'd6d8/2/5/b5v,b7v,c3h,c5h,c8v,d4v,d6h,d7v,e3h,e5v,f4v,f5h,h5h': 'c6',
@@ -4143,11 +4324,14 @@
         'e1d2/0/3/d4v,d5h,e1h,e3h,e6v,f1v,f4v,f7h,f8h,g2h,g5h,g6h,h1h,h3v,h5v,h7h,h8h': 'd1',
         'e1d8/9/10/e7h': 'c7h',
         'e1d9/10/10/': 'e2',
+        'e1e7/2/4/a6h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'd1',
         'e1e8/10/10/': 'e2',
         'e1e8/8/10/c7h,e7h': 'e2',
         'e1e9/10/10/': 'e2',
         'e1f9/10/10/': 'e2',
         'e1g2/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1',
+        'e1g6/7/4/c4h,d2v,e4h,e6h,f1v,f2h,f3v,f5h,h2v': 'h5h',
+        'e1g7/8/4/c4h,d2v,e4h,e6h,f1v,f2h,f3v,h2v': 'f5h',
         'e1i7/0/4/a6h,b8h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'e2',
         'e2a8/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'e3',
         'e2b2/0/6/a6h,b8h,c2h,c6h,c7h,d7v,d8h,e2h,e7h,f1h,f3v,f5v,g6h,h1h': 'f2',
@@ -4159,6 +4343,7 @@
         'e2c7/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'e3',
         'e2c9/4/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v': 'd2',
         'e2d2/0/6/a6h,c6h,c7h,d8v,e1h,e5v,e6h,e7v,g1h,g3v,g5h,h2v,h3h,h4v': 'e3',
+        'e2d7/2/4/a6h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'e1',
         'e2d7/3/10/a1h,c1h,c7v,d6h,e1h,f6h,h6h': 'e3',
         'e2d8/10/10/': 'e3',
         'e2e7/10/10/': 'e3',
@@ -4193,6 +4378,8 @@
         'e2g7/6/10/c1h,d6h,f6h,h6h': 'd7v',
         'e2g7/8/10/d6h,f6h': 'h6h',
         'e2g8/5/10/c1h,d6h,d7v,f6h,h6h': 'e3',
+        'e2g8/8/4/c4h,d2v,e4h,e6h,f1v,f2h,f3v,h2v': 'e1',
+        'e2g8/9/5/c4h,d2v,e4h,e6h,f1v,f3v': 'e1',
         'e2g9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e3',
         'e2g9/10/10/': 'e3',
         'e2g9/4/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v': 'd2',
@@ -4263,6 +4450,7 @@
         'e3e7/8/10/c6h,e6h': 'f7v',
         'e3e7/8/10/e6h,f7v': 'e4',
         'e3e7/8/6/d3v,d5v,e6h,f3v,f5v,f7v': 'd7v',
+        'e3e7/9/9/d8v,e6h': 'd6v',
         'e3e7/9/9/e6h,g6v': 'e4',
         'e3e8/10/9/e3h': 'd3',
         'e3e8/2/10/a1h,c1h,c7v,c8h,d6h,e1h,f6h,h6h': 'e8h',
@@ -4273,10 +4461,12 @@
         'e3e8/9/10/e6h': 'e4',
         'e3e9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f3',
         'e3e9/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
+        'e3f2/0/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f1h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'd3',
         'e3f4/0/9/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e8h,f6h,g8h,h6h': 'e2',
         'e3f6/5/6/d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'f3',
         'e3f7/4/2/c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'a3v',
         'e3f7/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'e2',
+        'e3f7/8/9/d6v,d8v,e6h': 'g6h',
         'e3f7/9/10/e6h': 'e4',
         'e3f8/0/9/a1h,c1h,c7v,c8h,d3h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
         'e3f8/1/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,h6h': 'g8h',
@@ -4287,13 +4477,17 @@
         'e3f9/4/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v': 'e2',
         'e3f9/5/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,f4h': 'f3',
         'e3f9/8/5/d3v,d5v,e6h,f1v,f3v,f5v,f7v': 'e2',
+        'e3g2/1/0/a5v,b3h,b4v,c2h,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'f1h',
         'e3g6/4/4/c3h,d5h,d6v,d8v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e2',
         'e3g6/5/5/c3h,d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'e2',
         'e3g7/4/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
+        'e3g7/5/9/d6v,d8v,e6h,g6h,g7h,h7v': 'e4',
         'e3g7/7/10/d6h,f6h,h6h': 'd7v',
+        'e3g7/7/9/d6v,d8v,e6h,g6h': 'g7v',
         'e3g8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'e4',
         'e3g8/10/10/': 'e4',
         'e3g8/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'd3',
+        'e3g8/9/8/c4h,e4h,e6h': 'f3',
         'e3g9/0/9/a1h,c1h,c7v,c8h,d3h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
         'e3g9/1/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v,h8h': 'd3',
         'e3g9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'd3',
@@ -4313,6 +4507,7 @@
         'e3h7/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e4',
         'e3h7/3/4/d7v,e3h,e4v,e6h,f2v,f5h,f6v,f8v,g6v,g7h,h2h,h3v,h5v': 'e2',
         'e3h7/3/4/d7v,e4v,e6h,f2v,f4v,f5h,f6v,f8v,g6v,g7h,h2h,h3v,h5v': 'e2',
+        'e3h7/6/9/d6v,d8v,e6h,g6h,h7v': 'e4',
         'e3h7/7/9/d2v,d6h,f6h,h6h': 'e4',
         'e3h8/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'd3',
         'e3h9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'h8h',
@@ -4396,6 +4591,7 @@
         'e4e8/6/10/a6h,c6h,e6h,e7v': 'd8h',
         'e4e8/6/8/a6h,c6h,d4h,e6h,e7v,f4h': 'd8h',
         'e4e8/8/10/e6h,f7v': 'e5',
+        'e4e8/9/9/e4h,e6h': 'd4',
         'e4e9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
         'e4e9/3/3/c3h,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e5',
         'e4f5/8/9/d5h,e6h,f3h': 'd3h',
@@ -4419,11 +4615,14 @@
         'e4g4/0/4/a6h,b8h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'd4',
         'e4g7/10/10/': 'f6h',
         'e4g7/5/5/b5v,c3h,c5h,d4v,d6h,e3h,e5v,f4v,f5h,h5h': 'e7v',
+        'e4g7/5/8/d6v,d8v,e4h,e6h,g6h,g7h,h7v': 'f4',
         'e4g7/6/6/b5v,c3h,c5h,d4v,e3h,e5v,f4v,f5h': 'h5h',
         'e4g7/8/10/f6h,h6h': 'f7v',
         'e4g8/0/9/a1h,c1h,c7v,c8h,d3v,d6h,e1h,e8h,f6h,g8h,h6h': 'e3',
         'e4g8/7/8/c4h,e4h,f6h,f7v,h6h': 'g8h',
+        'e4g9/1/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'e5',
         'e4g9/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
+        'e4h2/1/2/a5v,b3h,b4v,c5h,d3h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'f4',
         'e4h5/0/4/a6h,b8h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'f4',
         'e4h6/2/2/a3v,c3h,d4v,d5h,d6v,d8v,e1v,e3v,e6h,e7v,f5h,f7h,g2v,g3h,g4v,g6v': 'e3',
         'e4h7/8/9/e4h,f6h,h6h': 'd4',
@@ -4499,6 +4698,7 @@
         'e5f8/4/8/c5h,d5v,d7v,e6h,e8v,f7v,g7h,h8v': 'e4',
         'e5f8/9/9/d5v,e6h': 'f5',
         'e5f9/3/5/a5h,b4h,b6h,c5h,d4h,d6h,e5v,e7v,f6h,f8v,g7h,h6h': 'a7v',
+        'e5f9/3/6/a5v,c5h,d6v,d8v,e4h,e6h,f3v,g6h,g7h,h3h,h7v': 'd5',
         'e5f9/4/7/c5h,d5v,d7v,e4h,e6h,e8v,f7v,g7h,h8v': 'f5',
         'e5f9/4/9/c5h,d7v,e6h,e8v,f7v,g7h,h8v': 'e6',
         'e5f9/8/9/d5v,e6h,f7v': 'f5',
@@ -4506,6 +4706,7 @@
         'e5g6/9/10/e3h': 'f4h',
         'e5g7/1/5/a6h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g6h,g8h,h3h,h7h': 'g5h',
         'e5g7/2/6/a6h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h': 'g6h',
+        'e5g8/1/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'f5',
         'e5g8/6/9/c5h,e6h,f7v,g7h,h8v': 'f8h',
         'e5g8/9/10/e6h': 'd5',
         'e5g9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e4',
@@ -4514,12 +4715,14 @@
         'e5h6/2/6/a6h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g8h,h3h': 'g6v',
         'e5h7/0/5/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e8h,f3h,f5v,f7v,g6h,h3h': 'e4',
         'e5h7/1/6/a6h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g6h,g8h,h3h': 'h6v',
+        'e5h8/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'f5',
         'e5h8/5/9/c5h,e6h,f7v,f8h,g7h,h8v': 'e6',
         'e5h8/6/8/c5h,e5h,e6h,f7v,g7h,h8v': 'f5',
         'e5h8/7/9/c5h,e6h,f7v,g7h': 'h8v',
         'e5h9/6/9/c5h,e6h,f7v,g7h,h8v': 'e6',
         'e5i4/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'd5',
         'e5i8/0/5/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e8h,f3h,f5v,f7v,g6h,h3h': 'e4',
+        'e5i9/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'd5',
         'e6b5/9/10/c5h': 'a4h',
         'e6b6/0/7/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v': 'e5',
         'e6b6/6/6/a5h,b7h,c5h,c6v,d7h,f5h,f7h,g6v': 'e5',
@@ -4560,6 +4763,7 @@
         'e6g9/5/8/c5h,d5v,d7v,e6h,f7v,g7h,h8v': 'e8v',
         'e6h7/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
         'e6h9/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
+        'e6h9/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'e5',
         'e6i7/0/5/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
         'e6i8/0/4/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h': 'e5',
         'e7b5/8/10/c4h,d2h': 'a4h',
@@ -4639,6 +4843,7 @@
         'f2b6/2/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,g7v': 'f6h',
         'f2c6/1/7/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f1v,f3v,f6h,g7v': 'f3',
         'f2c6/2/8/a3h,a6h,b4v,c5h,c7h,d6v,e4h,e7h,f3v,g7v': 'g2',
+        'f2d7/2/5/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'e2',
         'f2d8/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f3',
         'f2e7/2/7/c4h,d5v,d7v,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'e2',
         'f2e9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f3',
@@ -4647,6 +4852,7 @@
         'f2f9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f3',
         'f2f9/7/6/d3v,d5v,e6h,f3v,f5v,f7v,g8h': 'e8v',
         'f2g5/3/3/d7v,e2v,e4v,e6h,f2v,f4v,f5h,f6v,f8v,g6v,g7h,h2h,h3v,h5v': 'f1',
+        'f2g8/9/6/c4h,e4h,e6h,f1v,f3v': 'e2',
         'f2h4/2/2/d7v,e2v,e4v,e6h,f2v,f4v,f5h,f6v,f8v,g1v,g3v,g6v,g7h,h2h,h3v,h5v': 'f1',
         'f2h4/3/3/d7v,e2v,e4v,e6h,f2v,f4v,f5h,f6v,f8v,g6v,g7h,h2h,h3v,h5v': 'g3v',
         'f2h5/2/3/d7v,e2v,e4v,e6h,f2v,f4v,f5h,f6v,f8v,g3v,g6v,g7h,h2h,h3v,h5v': 'f1',
@@ -4678,6 +4884,8 @@
         'f3d8/4/9/a6h,c6h,c8h,e6h,e8h,f4v,f7v': 'g3',
         'f3d8/7/10/c6h,e6h,f7v': 'a6h',
         'f3d9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f2',
+        'f3d9/5/9/a6h,c6h,d8v,e3h,e6h,e7v': 'g3',
+        'f3d9/6/10/a6h,c6h,e6h,e7v': 'd8v',
         'f3e5/4/8/c4h,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'e3',
         'f3e5/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'e5v',
         'f3e6/2/7/c4h,d5v,d7v,e3v,e4h,f5v,f6h,f7v,g5h,g8h,h6h': 'f2',
@@ -4699,8 +4907,10 @@
         'f3f8/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'd6h',
         'f3f9/0/9/a1h,c1h,c7v,c8h,d2v,d6h,e1h,e8h,f6h,g8h,h6h': 'f4',
         'f3f9/1/8/a5h,a6h,b7v,b8h,c5h,c7h,d4h,d6v,e7h,f4h,g7v': 'f4',
+        'f3g2/1/1/a5v,b3h,b4v,c5h,d3h,d6v,d8v,e2h,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'e3',
         'f3g6/5/6/d5h,d6v,d8v,e6h,f5h,f7h,g2v,g4v,g6v': 'g3',
         'f3g8/4/8/a6h,c6h,c7h,d8v,e6h,e7v,g5h,h4v': 'g3',
+        'f3g8/9/7/c4h,e4h,e6h,f3v': 'f2',
         'f3g9/8/7/d5v,e6h,f3v,f5v,f7v': 'f2',
         'f3h2/1/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,h4v': 'f4',
         'f3h5/2/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h': 'e3',
@@ -4759,6 +4969,7 @@
         'f4f9/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f3',
         'f4f9/8/7/d5v,e6h,f3v,f5v,f7v': 'f3',
         'f4g2/0/6/a6h,c6h,c7h,d8v,e1h,e5v,e6h,e7v,g1h,g3v,g5h,h2v,h3h,h4v': 'f3',
+        'f4g2/1/2/a5v,b3h,b4v,c5h,d3h,d6v,d8v,e4h,e6h,f3v,f5v,g2h,g4h,g6h,g7h,h3h,h7v': 'f3',
         'f4g2/1/7/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,h4v': 'g4',
         'f4g2/2/6/a6h,c6h,c7h,d8v,e1h,e5v,e6h,e7v,g3v,g5h,h3h,h4v': 'g1h',
         'f4g6/5/7/c4h,e4h,f4v,f6h,f7v,g5h,g8h,h6h': 'f3',
@@ -4827,6 +5038,7 @@
         'f5f6/9/8/d5h,e3h,f7h': 'f4h',
         'f5f7/8/8/d5v,e6h,f5v,f7v': 'f4',
         'f5f8/4/7/c5h,d5v,d7v,e4h,e6h,e8v,f7v,g7h,h8v': 'g5',
+        'f5f9/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'e5',
         'f5f9/4/6/c5h,d5v,d7v,e4h,e6h,e8v,f7v,g6v,g7h,h8v': 'g5',
         'f5f9/8/8/d5v,e6h,f5v,f7v': 'f4',
         'f5g5/3/8/d6h,e5v,e8h,f4h,g5h,g8h,h4h,h6v,h8v': 'c7v',
@@ -4839,6 +5051,7 @@
         'f5h7/0/6/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f5v,f7v,g6h,h3h': 'f4',
         'f5h7/4/8/d6h,e5v,e8h,f4h,g8h,h4h,h6v,h8v': 'g6v',
         'f5h8/3/8/d6h,e5v,e8h,f4h,g6v,g8h,h4h,h6v,h8v': 'f7v',
+        'f5h9/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'g5',
         'f5i5/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'e5',
         'f5i5/5/8/d4h,e8h,f4h,g8h,h4h,h6v,h8v': 'c5v',
         'f5i5/5/8/e5v,e8h,f4h,g8h,h4h,h6v,h8v': 'd6h',
@@ -4863,6 +5076,7 @@
         'f6g6/1/8/c7v,d6h,e5v,e8h,f4h,f7v,g6v,g8h,h4h,h6v,h8v': 'f7',
         'f6g6/3/8/c7v,d6h,e5v,e8h,f4h,g8h,h4h,h6v,h8v': 'f7',
         'f6g7/1/7/b8v,c7v,d6h,e5v,e8h,f4h,f7v,g6v,g8h,h4h,h6v,h8v': 'f7',
+        'f6g9/3/5/a5v,c5h,d6v,d8v,e4h,e6h,f3v,f5v,g6h,g7h,h3h,h7v': 'e6',
         'f6h6/3/7/c7v,d6h,e5v,e8h,f4h,f6h,g8h,h4h,h6v,h8v': 'g6v',
         'f6h6/4/8/d6h,e5v,e8h,f4h,g8h,h4h,h6v,h8v': 'c7v',
         'f6h7/0/7/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e8h,f3h,f7v,g6h,h3h': 'g6',
@@ -4908,7 +5122,9 @@
         'g1i9/0/4/a6h,b8h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'f1',
         'g2a7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'g3',
         'g2a9/0/5/a5v,a7v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'f2',
+        'g2b7/3/5/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h3v': 'f2',
         'g2b9/0/4/a5v,a7v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h1v,h8v': 'f2',
+        'g2c7/2/5/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v': 'f2',
         'g2f2/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'h2',
         'g2f4/3/6/a6h,c6h,c7h,d8v,e5v,e6h,e7v,g3v,g5h,h3h,h4v': 'f2',
         'g2f5/3/5/a6h,c6h,c7h,d8v,e5v,e6h,e7v,f2v,g3v,g5h,h3h,h4v': 'e4h',
@@ -4928,10 +5144,13 @@
         'g3a8/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'h3',
         'g3a9/4/8/a6h,b8h,c6h,d4h,d8h,e6h,e7v,f4h': 'h3',
         'g3b7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'h3',
+        'g3c8/4/7/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h': 'f3',
+        'g3c8/4/9/a6h,c6h,c7h,d8v,e3h,e6h,e7v': 'g4',
         'g3c8/4/9/a6h,c6h,c8h,e6h,e8h,f4v,f7v': 'g4',
         'g3c9/4/8/a6h,b8h,c6h,d4h,d8h,e6h,e7v,f4h': 'h3',
         'g3d8/4/8/a6h,c6h,c8h,e6h,e8h,f3h,f4v,f7v': 'f3',
         'g3d8/5/8/c4h,d7h,e4h,f6h,f7v,g8h,h6h': 'a4h',
+        'g3d8/5/9/a6h,c6h,d8v,e3h,e6h,e7v': 'c7h',
         'g3d9/4/7/a6h,c6h,c8h,e4h,e6h,e8h,f3h,f4v,f7v': 'h3',
         'g3e6/6/8/c4h,e4h,f6h,f7v,g8h,h6h': 'f3',
         'g3e7/4/6/c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g7h,h8v': 'g2',
@@ -4965,6 +5184,7 @@
         'g4b9/4/8/a6h,b8h,c6h,d4h,d8h,e6h,e7v,f4h': 'h4',
         'g4c6/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'f4',
         'g4c7/4/7/a6h,c6h,c7h,d8v,e6h,e7v,f5v,g5h,h4v': 'h2h',
+        'g4c8/4/8/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g4h': 'g3',
         'g4c9/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'f4',
         'g4d5/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'g5',
         'g4d7/4/8/a6h,c6h,c7h,d8v,e6h,e7v,g5h,h4v': 'g3',
@@ -5033,6 +5253,7 @@
         'g5h6/0/5/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,g8h,h4v': 'g6',
         'g5i2/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h5',
         'g5i6/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'g6',
+        'g5i9/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'g6',
         'g6b5/0/4/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g3v,g5v,g6h': 'g5',
         'g6b5/0/6/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g6h': 'g5',
         'g6b6/0/5/a4h,a5v,b6v,b7h,c4h,c5h,c7v,c8h,d6v,d8v,e4h,e6h,f4v,g5v,g6h': 'f6',
@@ -5056,6 +5277,7 @@
         'g6g5/0/5/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,g8h,h4v': 'g4',
         'g6h5/0/6/a3h,a6v,b7v,b8h,c3h,c6h,c8v,e3h,e5h,e6h,f5v,f7v,g3h,h4v': 'h6',
         'g6i3/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h6',
+        'g6i8/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'h6',
         'g7d5/0/4/a6h,c4h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g4v,g6v,g8h,h3h,h7h': 'g8',
         'g7e9/3/7/a6h,c6h,c7h,d8v,e6h,e7v,f6v,g5h,g7h,h6h': 'g8h',
         'g7f4/6/5/d4v,d5h,e1h,e3h,e6v,f1v,f7h,g2h,h7h': 'f4v',
@@ -5085,6 +5307,8 @@
         'h2b6/1/5/a5v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'g2',
         'h2b7/0/5/a5v,a7v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'i2',
         'h2b8/0/4/a5v,a7v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h1v,h8v': 'g2',
+        'h2b8/3/5/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h3v': 'h2h',
+        'h2b8/4/6/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,h3v': 'i2',
         'h2b9/0/5/a5v,a7v,b4h,c4v,c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'g2',
         'h2f5/3/6/a6h,c6h,c7h,d8v,e5v,e6h,e7v,g3v,g5h,h3h,h4v': 'g2',
         'h2f6/4/6/a6h,c6h,c7h,d8v,e6h,e7v,g3v,g5h,h3h,h4v': 'g2',
@@ -5106,6 +5330,7 @@
         'h3b9/4/8/a6h,b8h,c6h,d4h,d8h,e6h,e7v,f4h': 'h4',
         'h3c7/0/10/a1h,c1h,c7v,c8h,d6h,e1h,e8h,f6h,g8h,h6h': 'g3',
         'h3c7/4/5/c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'b6h',
+        'h3c8/4/6/a6h,c6h,c7h,d8v,e3h,e6h,e7v,g3h,g4h,h3v': 'h2',
         'h3d9/4/8/a6h,b8h,c6h,d4h,d8h,e6h,e7v,f4h': 'h4',
         'h3e7/4/5/c5h,d5v,d7v,e4h,e6h,e8v,f3v,f7v,g2h,g7h,h8v': 'i3',
         'h3f6/4/7/a6h,c6h,c7h,d8v,e6h,e7v,g3v,g5h,h4v': 'h2h',
@@ -5169,6 +5394,7 @@
         'h6i2/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i6',
         'h6i4/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i6',
         'h6i5/0/6/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h4v,h6h': 'i6',
+        'h6i7/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'i6',
         'h7f3/1/6/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v': 'h8',
         'h7f4/1/5/a6h,b8h,c3v,c6h,c7v,d4h,d7v,e6h,f4h,f7v,f8h,g2v,h4v,h7h': 'g7',
         'h7f6/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
@@ -5249,6 +5475,7 @@
         'i6g9/0/4/a3h,a6h,b4v,c5h,c7h,c8h,d6v,e4h,e5h,e7h,f1v,f3v,f6h,g5h,g7v,h4h': 'h6',
         'i6h7/2/3/d1v,d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'i5',
         'i6i3/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'i5',
+        'i6i5/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'i7',
         'i6i5/0/7/a1h,c1h,c7v,c8h,d5v,d6h,e1h,e4h,e8h,f6h,g4h,g8h,h6h': 'h6',
         'i7b6/0/2/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h5h,h6v': 'i8',
         'i7c6/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i8',
@@ -5256,12 +5483,14 @@
         'i7f7/3/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'd1v',
         'i7g7/2/3/d1v,d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,g6h,h1h,h3v,h5v,h7h': 'i6',
         'i7g7/4/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h1h,h3v,h5v,h7h': 'g7v',
+        'i7h5/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'i8',
         'i7h6/4/3/d4v,d5h,e1h,e3h,e6v,f4v,f7h,g2h,g5h,h1h,h3v,h5v,h7h': 'g6h',
         'i7h9/2/7/a6h,c6h,c7h,d8v,e6h,e7v,f6v,f8h,g5h,g7h,h6h': 'i8',
         'i8b4/0/4/a6h,c4h,c6h,c8h,d6v,e4h,e6h,e8h,f3h,f4v,f7v,g4v,g6v,g8h,h3h,h7h': 'i9',
         'i8c5/0/3/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v': 'i9',
         'i8c6/0/2/a5h,b3h,b6h,c4v,c6v,c7h,d3h,d7v,e5v,e7v,e8h,f3h,f5v,f7v,g6h,h3h,h6v,h8h': 'h8',
         'i8e2/0/3/a6h,b8h,c1h,c6h,d4h,d8h,e2v,e6h,e7v,f1h,f3h,f4h,g6h,g7v,h3h,h4v,h7v': 'i9',
+        'i8g5/0/2/a6h,c2h,c3v,c4h,c6h,c7h,d2v,d8v,e3h,e6h,e7v,g3h,g4h,g6h,h1v,h2h,h3v,h7v': 'i9',
         'i8h8/2/7/a6h,c6h,c7h,d8v,e6h,e7v,f6v,f8h,g5h,g7h,h6h': 'i9',
         'i8i9/2/7/a6h,c6h,c7h,d8v,e6h,e7v,f6v,f8h,g5h,g7h,h6h': 'h9'
         /*LEARNED_DATA_END*/});
@@ -5957,8 +6186,48 @@
         };
       }
 
+      // 자가진단용: 거리 지도 캐시(cDist)·벽 배치 해시·비트마스크가 실제 벽 배열과 일치하는지 검사.
+      // 국면마다 81칸 × 2목표를 캐시와 직접 BFS(fastDist)로 비교하고, 합법 벽을 놓았다 뺀 뒤에도 다시 비교한다.
+      // 반환: 불일치 개수 (0이어야 정상)
+      function selfCheckDistCache(states) {
+        let bad = 0;
+        function hashFromArrays() {
+          let hi = 0, lo = 0;
+          for (let i = 0; i < 64; i++) {
+            if (sHWalls[i]) { hi ^= Z_WALL_H_HI[i]; lo ^= Z_WALL_H_LO[i]; }
+            if (sVWalls[i]) { hi ^= Z_WALL_V_HI[i]; lo ^= Z_WALL_V_LO[i]; }
+          }
+          return hi === sWHi && lo === sWLo;
+        }
+        function compareAll() {
+          if (!hashFromArrays()) bad++;
+          for (let g = 0; g < 2; g++) {
+            const goalY = g === 0 ? 0 : 8;
+            for (let sq = 0; sq < 81; sq++) {
+              if (cDist(sq % 9, (sq / 9) | 0, goalY) !== fastDist(sq % 9, (sq / 9) | 0, goalY)) bad++;
+            }
+          }
+        }
+        for (let k = 0; k < states.length; k++) {
+          loadSearchBoard(states[k]);
+          compareAll();
+          let tried = 0;
+          for (let c = (k * 37) % 128; tried < 6 && c < 128; c += 11) {
+            const idx = c & 63, ori = c < 64 ? 'H' : 'V';
+            if (Engine.checkWallConflictRaw(sHWalls, sVWalls, idx % 8, (idx / 8) | 0, ori) !== null) continue;
+            if (ori === 'H') setHW(idx, true); else setVW(idx, true);
+            compareAll();
+            if (ori === 'H') setHW(idx, false); else setVW(idx, false);
+            compareAll();
+            tried++;
+          }
+        }
+        return bad;
+      }
+
       return Object.freeze({
         EVAL_WEIGHTS: EVAL_WEIGHTS,
+        selfCheckDistCache: selfCheckDistCache,
         clearTT: clearTT,
         chooseMove: chooseMove,
         learnPosition: learnPosition,
@@ -10581,6 +10850,31 @@
           results.push({
             category: '기보 학습',
             name: '학습 북 우선 적용 · 시점 변환 · 쉬움 미사용 · 내장 학습 북 형식',
+            detail: err && err.message ? err.message : String(err),
+            status: 'FAIL'
+          });
+        }
+
+        // 거리 지도 캐시 일관성: 내부 보드 벽을 setHW/setVW 밖에서 바꾸면 캐시가 다른 벽 배치의 거리를 돌려주므로 검사
+        try {
+          const core = createAICore(Engine);
+          const sts = [];
+          for (let i = 0; i < 120; i++) {
+            const st = generateRandomReachableState(2, 4 + (i % 30));
+            if (st.winner === null) sts.push(st);
+          }
+          const bad = core.selfCheckDistCache(sts);
+          assertCondition(bad === 0, '캐시 거리와 직접 계산 거리가 ' + bad + '번 불일치');
+          results.push({
+            category: 'AI 합법성',
+            name: '거리 지도 캐시 = 직접 BFS (벽 배치 해시 포함)',
+            detail: sts.length + '개 국면 × 81칸 × 2목표, 벽 놓기·빼기 후 재검사까지 모두 일치',
+            status: 'PASS'
+          });
+        } catch (err) {
+          results.push({
+            category: 'AI 합법성',
+            name: '거리 지도 캐시 = 직접 BFS (벽 배치 해시 포함)',
             detail: err && err.message ? err.message : String(err),
             status: 'FAIL'
           });
