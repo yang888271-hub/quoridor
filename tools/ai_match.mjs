@@ -70,7 +70,10 @@ if (!isMainThread && workerData.smpHelper) {
       const isCand = st.currentPlayer === job.candSeat;
       const ai = isCand ? B : A;
       const t0 = Date.now();
-      const r = ai.chooseMove(st, { difficulty: 'hard', timeLimitMs: workerData.ms, maxDepth: 16, useBook: false });
+      // 깊이 상한은 각 버전의 기본값(어려움: 2026-12-10부터 30)을 쓴다. 고정하려면 MAXDEPTH=16 처럼 지정
+      const mo = { difficulty: 'hard', timeLimitMs: workerData.ms, useBook: false };
+      if (process.env.MAXDEPTH) mo.maxDepth = Number(process.env.MAXDEPTH);
+      const r = ai.chooseMove(st, mo);
       const dt = Date.now() - t0;
       if (isCand) { candTime += dt; candDepth += r.depth || 0; candN++; } else { baseTime += dt; baseDepth += r.depth || 0; baseN++; }
       st = Engine.applyMove(st, r.move);

@@ -1569,6 +1569,14 @@
               </select>
             </div>
             <div class="field-item">
+              <label for="select-think">생각 시간 (어려움 2인)</label>
+              <select id="select-think">
+                <option value="2500" selected>2.5초 (기본)</option>
+                <option value="5000">5초</option>
+                <option value="10000">10초</option>
+              </select>
+            </div>
+            <div class="field-item">
               <label for="select-first">선공 선택</label>
               <select id="select-first">
                 <option value="human">내가 선공 (하단)</option>
@@ -2628,6 +2636,7 @@
       }
       let ttLastScore = 0;
       const SMP_MAX_HELPERS = 16;
+      const SHUFFLE_PENALTY = tv('SHUFFLE_PENALTY', 40);
       const SMP_CTRL_BYTES = (4 + SMP_MAX_HELPERS * 4) * 4;
       const SMP_SKIP_SIZE = [1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4];
       const SMP_SKIP_PHASE = [0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7];
@@ -3811,7 +3820,8 @@
        * 기보 학습 북 (내장): 실제 사람 대국 기보에서 뽑은 국면별 깊은 탐색 최선수.
        * - 키/표기 규격은 OPENING_BOOK과 같음 (차례인 쪽 시점 정규화). 단, 수 번호·벽 개수 제한 없이 "정확히 같은 국면"이면 사용.
        * - tools/learn_from_games.mjs 로 생성해 아래 마커 사이에 주입합니다. 마커는 지우지 마세요.
-       * - 조회 순서: 오프닝 북 → 사용자가 브라우저에서 학습시킨 북(options.learnedBook) → 이 내장 학습 북.
+       * - 조회 순서: 사용자가 브라우저에서 학습시킨 북(options.learnedBook) → 오프닝 북 → 이 내장 학습 북.
+       *   사용자 북의 값 '-'는 "AI가 진 수순이라 북 대신 실전 탐색" 표시 (2026-12-10).
        */
       const LEARNED_BOOK = Object.freeze({/*LEARNED_DATA_BEGIN*/
         'a1a7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b1',
@@ -5595,6 +5605,7 @@
             const mirror = m === 1;
             const note = books[b][getOpeningBookKey(state, mirror)];
             if (typeof note !== 'string') continue;
+            if (note === '-') return null; // 사용자가 이긴 수순이라 북 대신 실전 탐색
             const mv = denormalizeBookMove(note, flipY, mirror);
             if (!mv) continue;
             let next;
@@ -5613,7 +5624,13 @@
         const opts = options || {};
         if (opts.useBook === false || state.mode !== 2) return null;
         if ((opts.difficulty || 'medium') === 'easy') return null;
-        // 오프닝 북(6초 탐색, 가중치 변화) 우선 → 없으면 학습 북
+        // 이 기기에서 배운 사용자 학습 북이 있으면 오프닝 북보다 먼저 (진 대국에서 고친 수·'-' 표시가 초반에도 적용되도록)
+        // → 없으면 오프닝 북(6초 탐색, 가중치 변화) → 내장 학습 북
+        if (opts.learnedBook && typeof opts.learnedBook === 'object' &&
+            (typeof opts.learnedBook[getOpeningBookKey(state, false)] === 'string' ||
+             typeof opts.learnedBook[getOpeningBookKey(state, true)] === 'string')) {
+          return probeLearnedBook(state, opts);
+        }
         if (state.turnCount > OPENING_BOOK_MAX_TURN || state.walls.length > 8) return probeLearnedBook(state, opts);
 
         const me = state.currentPlayer;
@@ -5721,14 +5738,15 @@
           };
         }
 
-        // 보통(깊이 7, 0.85초) 및 어려움(반복 심화 최대 16수, 2.5초)
+        // 보통(깊이 7, 0.85초) 및 어려움(반복 심화 최대 30수, 2.5초)
+        // 2026-12-10: 어려움 상한 16→30. 탐색이 빨라진 뒤 중반 이후 절반가량의 국면이 16에서 멈춰 2.5초를 다 쓰지 못했음 (MAX_PLY 32 안)
         // 2026-12-06: 보통 깊이 5→7. 사용자 기보 분석에서 보통이 손해 수 56개 중 21개를 그대로 반복 → 깊이 7은 기존 보통 상대 200판 144승 (+164 Elo)
         const timeLimitMs = typeof opts.timeLimitMs === 'number'
           ? opts.timeLimitMs
           : (DIFFICULTY_LIMITS[difficulty] || 900);
         const maxDepth = typeof opts.maxDepth === 'number'
           ? opts.maxDepth
-          : (difficulty === 'medium' ? 7 : 16);
+          : (difficulty === 'medium' ? 7 : 30);
 
         const startTime = Date.now();
         // TT 세대: 여러 코어 탐색이면 주·도우미가 같은 세대 번호(smpGen)를, 아니면 탐색마다 1씩 올린 번호를 쓴다
@@ -5751,6 +5769,16 @@
         let bestCode = rootMoves[0].code;
         let bestScore = -9999999;
         let completedDepth = 1;
+
+        // 왕복 억제 (2026-12-10): 직전 내 말 이동을 그대로 되돌리는 수(예: c6→b6 뒤 b6→c6)는 거리가 줄지 않으면 루트에서 감점.
+        // 사용자 기보에서 막힌 국면에 b6↔c6을 13수 오가며 시간을 버린 문제 대응
+        let shuffleCode = -1;
+        const hist = state.history || [];
+        const myLast = hist.length >= 2 ? hist[hist.length - 2] : null;
+        if (myLast && myLast.type === 'move' && myLast.player === me) {
+          const back = myLast.fromY * 9 + myLast.fromX;
+          if (cDist(myLast.fromX, myLast.fromY, sGoal[me]) >= cDist(sPx[me], sPy[me], sGoal[me])) shuffleCode = back;
+        }
 
         // 도우미는 번호마다 다른 깊이를 건너뛰어(체스 엔진의 Lazy SMP 건너뛰기 표) 주 탐색보다 앞선 깊이를 공유 TT에 채운다
         const skipSize = helper ? SMP_SKIP_SIZE[(helper - 1) % 20] : 1;
@@ -5785,6 +5813,7 @@
             unmakeCodeMove(code, prevSq);
 
             if (searchAborted) break;
+            if (code === shuffleCode && Math.abs(score) < EVAL_WEIGHTS.WIN_SCORE - 500) score -= SHUFFLE_PENALTY;
 
             evaluatedCount++;
             // PVS fail-low 수는 상한값만 반환되므로 기존 정렬 순서를 보존하고, 새 최선수(isExact && score > iterBestScore)만 최상단 승격
@@ -6616,6 +6645,7 @@
       const BOARD_THEMES = ['wood', 'ocean', 'sakura', 'forest', 'night', 'candy', 'stone'];
       const STORAGE_LEARNED_KEY = 'quoridor_learned_book_v1';
       const STORAGE_AUTO_LEARN_KEY = 'quoridor_auto_learn_v1';
+      const STORAGE_THINK_KEY = 'quoridor_hard_think_ms_v1';
       const MAX_RECORDS = 200;
       const LEARN_MS_PER_POSITION = 4000; // 실전(보통 0.9초 · 어려움 2.5초)보다 깊게
 
@@ -6730,6 +6760,8 @@
 
       const selectMode = document.getElementById('select-mode');
       const selectDiff = document.getElementById('select-diff');
+      const selectThink = document.getElementById('select-think');
+      let hardThinkMs = 2500; // 어려움 2인 AI 한 수 생각 시간 (설정, 이 기기에 저장)
       const selectFirst = document.getElementById('select-first');
       const btnNewGame = document.getElementById('btn-new-game');
       const chkPaths = document.getElementById('chk-paths');
@@ -7649,6 +7681,7 @@
         const maxPly = isReplayMode ? replayStates.length - 1 : stackIndex;
         btnEnterReplay.disabled = isReplayMode || maxPly <= 0;
         selectDiff.disabled = gameConfig.modeKey === '2p-local' || isOnlineMode();
+        selectThink.disabled = gameConfig.modeKey !== '2p-ai' || gameConfig.difficulty !== 'hard';
         btnOnline.classList.toggle('connected', Online.isConnected());
         btnOnline.textContent = Online.isConnected() ? '온라인 연결됨' : '온라인';
         btnOnline.title = Online.isConnected()
@@ -7985,7 +8018,9 @@
         const minVisualDelay = 170;
         const tStart = Date.now();
 
-        AIManager.requestMoveAsync(state, { difficulty: gameConfig.difficulty, learnedBook: learnedBookForAI() }).then(function (res) {
+        const moveOpts = { difficulty: gameConfig.difficulty, learnedBook: learnedBookForAI() };
+        if (gameConfig.difficulty === 'hard' && state.mode === 2) moveOpts.timeLimitMs = hardThinkMs;
+        AIManager.requestMoveAsync(state, moveOpts).then(function (res) {
           if (myToken !== aiTaskToken || isReplayMode) return;
           const elapsed = Date.now() - tStart;
           const remain = Math.max(0, minVisualDelay - elapsed);
@@ -9139,7 +9174,7 @@
           const book = data && data.book;
           if (book && typeof book === 'object') {
             Object.keys(book).forEach(function (k) {
-              if (/^[a-i][1-9][a-i][1-9]\/\d+\/\d+\//.test(k) && typeof book[k] === 'string' && /^[a-i][1-9][hv]?$/.test(book[k]) && !learnedBook[k]) {
+              if (/^[a-i][1-9][a-i][1-9]\/\d+\/\d+\//.test(k) && typeof book[k] === 'string' && /^([a-i][1-9][hv]?|-)$/.test(book[k]) && !learnedBook[k]) {
                 learnedBook[k] = book[k];
                 added++;
               }
@@ -9223,15 +9258,18 @@
           const states = games[g].states;
           if (!states.length || states[0].mode !== 2) continue;
           const bothSides = games[g].modeKey !== '2p-ai';
+          // AI가 진 대국: 이미 배운 국면도 다시 학습한다 (진 수순을 북에서 그대로 반복하지 않도록)
+          const aiLost = !bothSides && states[states.length - 1].winner === 0;
           for (let i = 0; i < states.length - 1; i++) {
             const st = states[i];
             if (st.winner !== null) break;
             if (!bothSides && st.currentPlayer !== 1) continue;
             const key = AIManager.getBookKey(st, false);
             const keyM = AIManager.getBookKey(st, true);
-            if (seen[key] || seen[keyM] || learnedBook[key] || learnedBook[keyM]) continue;
+            if (seen[key] || seen[keyM]) continue;
+            if (!aiLost && (learnedBook[key] || learnedBook[keyM])) continue;
             seen[key] = true;
-            targets.push({ st: st, played: states[i + 1].lastMove ? states[i + 1].lastMove.notation : '' });
+            targets.push({ st: st, played: states[i + 1].lastMove ? states[i + 1].lastMove.notation : '', aiLost: aiLost, keyM: keyM });
           }
         }
         return targets;
@@ -9288,8 +9326,10 @@
           AIManager.learnPositionAsync(target.st, { timeLimitMs: LEARN_MS_PER_POSITION }).then(function (r) {
             if (job.cancelled) { finish('학습 멈춤 · ' + job.done + '국면 완료'); return; }
             if (r && r.key && r.note) {
-              learnedBook[r.key] = r.note;
+              // 진 대국에서 둔 수를 다시 골랐으면 '-'(이 국면은 북 대신 실전 탐색 — 실전은 여러 코어·미리 생각하기로 더 깊고 매번 조금씩 달라짐)
+              learnedBook[r.key] = target.aiLost && target.played === r.notation ? '-' : r.note;
               learnedMeta[r.key] = r.depth || 0;
+              if (target.keyM && target.keyM !== r.key) delete learnedBook[target.keyM];
               if (target.played !== r.notation) job.changed++;
             }
             job.done++;
@@ -9755,6 +9795,11 @@
         selectDiff.addEventListener('change', function () {
           gameConfig.difficulty = selectDiff.value;
           saveActiveGameToStorage();
+          renderPanel();
+        });
+        selectThink.addEventListener('change', function () {
+          hardThinkMs = Number(selectThink.value) || 2500;
+          try { localStorage.setItem(STORAGE_THINK_KEY, String(hardThinkMs)); } catch (e) {}
         });
         selectMode.addEventListener('change', startNewGame);
         selectFirst.addEventListener('change', startNewGame);
@@ -10067,6 +10112,11 @@
         try { applyBoardTheme(localStorage.getItem(STORAGE_BOARD_KEY) || 'wood'); } catch (e) { applyBoardTheme('wood'); }
         loadLearnedBook();
         try { autoLearnEnabled = localStorage.getItem(STORAGE_AUTO_LEARN_KEY) !== '0'; } catch (e) {}
+        try {
+          const t = Number(localStorage.getItem(STORAGE_THINK_KEY));
+          if (t === 2500 || t === 5000 || t === 10000) hardThinkMs = t;
+        } catch (e) {}
+        selectThink.value = String(hardThinkMs);
         updateLearnStatus('');
         initBoardLayers();
         bindEvents();
