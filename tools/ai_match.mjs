@@ -4,6 +4,8 @@
 // 예:     git show HEAD:index.html > /tmp/base.html && node tools/ai_match.mjs /tmp/base.html index.html 200 300 8
 // - 오프닝 북은 끄고(useBook:false) 순수 탐색·평가 실력만 비교합니다.
 // - 초반 다양화: 시드 고정 무작위 2~4수(말 이동 위주)로 시작 국면을 만들고, 같은 국면을 흑백 바꿔 한 쌍으로 둡니다.
+// - 여러 코어 탐색: CAND_THREADS=4 (또는 BASE_THREADS=4)를 주면 그 쪽 AI가 도우미 워커와 공유 TT(SharedArrayBuffer)로
+//   여러 코어를 씁니다. 동시 대국 수(워커수) × 코어 수가 CPU 코어 수를 넘지 않게 하세요 (예: CAND_THREADS=4 … 200 1000 2).
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -16,10 +18,46 @@ function loadCore(htmlPath) {
   return { Engine, AI: m.createAICore(Engine) };
 }
 
-if (!isMainThread) {
-  const A = loadCore(workerData.base);
-  const B = loadCore(workerData.cand);
-  const Engine = A.Engine;
+// 여러 코어 AI: 주 탐색은 이 스레드에서 동기로, 도우미(threads-1개)는 같은 TT를 공유하며 병렬로 탐색
+function createPlayer(htmlPath, threads) {
+  const core = loadCore(htmlPath);
+  if (threads <= 1) return { AI: core.AI, chooseMove: (st, o) => core.AI.chooseMove(st, o) };
+  const tt = new SharedArrayBuffer(core.AI.TT_BYTES);
+  const ctrl = new SharedArrayBuffer(core.AI.SMP_CTRL_BYTES);
+  const ctrlArr = new Int32Array(ctrl);
+  core.AI.attachSharedTT(tt, ctrl);
+  const helpers = [];
+  for (let i = 1; i < threads; i++) {
+    const w = new Worker(fileURLToPath(import.meta.url), { workerData: { smpHelper: true, html: htmlPath, tt, ctrl, id: i } });
+    w.unref();
+    helpers.push(w);
+  }
+  let gen = 0;
+  return {
+    AI: core.AI,
+    chooseMove(st, opts) {
+      gen++;
+      Atomics.store(ctrlArr, 0, gen);
+      for (const h of helpers) h.postMessage({ st, gen, maxDepth: opts.maxDepth });
+      const r = core.AI.chooseMove(st, Object.assign({}, opts, { smpGen: gen }));
+      Atomics.store(ctrlArr, 0, -gen);
+      return r;
+    }
+  };
+}
+
+if (!isMainThread && workerData.smpHelper) {
+  const { AI } = loadCore(workerData.html);
+  AI.attachSharedTT(workerData.tt, workerData.ctrl);
+  const ctrl = new Int32Array(workerData.ctrl);
+  parentPort.on('message', ({ st, gen, maxDepth }) => {
+    if (Atomics.load(ctrl, 0) !== gen) return;
+    AI.chooseMove(st, { difficulty: 'hard', maxDepth, timeLimitMs: 600000, useBook: false, smpHelper: workerData.id, smpGen: gen });
+  });
+} else if (!isMainThread) {
+  const A = createPlayer(workerData.base, Number(process.env.BASE_THREADS || 1));
+  const B = createPlayer(workerData.cand, Number(process.env.CAND_THREADS || 1));
+  const Engine = loadCore(workerData.base).Engine;
   parentPort.on('message', (job) => {
     let st = Engine.createInitialState({ mode: 2, firstPlayer: 0 });
     for (const n of job.opening) st = Engine.applyMove(st, n);
@@ -30,7 +68,7 @@ if (!isMainThread) {
     let candTime = 0, baseTime = 0, candDepth = 0, baseDepth = 0, candN = 0, baseN = 0;
     while (st.winner === null && plies < MAX) {
       const isCand = st.currentPlayer === job.candSeat;
-      const ai = isCand ? B.AI : A.AI;
+      const ai = isCand ? B : A;
       const t0 = Date.now();
       const r = ai.chooseMove(st, { difficulty: 'hard', timeLimitMs: workerData.ms, maxDepth: 16, useBook: false });
       const dt = Date.now() - t0;

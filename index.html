@@ -2593,20 +2593,57 @@
         Z_WALL_V_LO[i] = nextRand32();
       }
 
-      // 고정 크기 트랜스포지션 테이블 (2^18 = 262,144 엔트리)
-      const TT_BITS = 18;
+      // 고정 크기 트랜스포지션 테이블 (2^20 = 1,048,576 엔트리, 16MB). 2026-12-09: 2^18 → 2^20 (여러 코어 탐색에서 덮어쓰기 감소)
+      const TT_BITS = 20;
       const TT_SIZE = 1 << TT_BITS;
       const TT_MASK = TT_SIZE - 1;
       const TT_EXACT = 1;
       const TT_LOWER = 2;
       const TT_UPPER = 3;
 
-      const ttKeyHi = new Int32Array(TT_SIZE);
-      const ttKeyLo = new Int32Array(TT_SIZE);
-      const ttDepth = new Int8Array(TT_SIZE);
-      const ttFlag = new Uint8Array(TT_SIZE);
-      const ttScore = new Int32Array(TT_SIZE);
-      const ttMove = new Int16Array(TT_SIZE);
+      // 칸마다 Int32 4개: [키Hi ^ d0, 키Lo ^ d1, d0 = 점수, d1 = (수+1) | 깊이<<10 | 플래그<<16 | 세대<<18]
+      // 여러 코어 탐색(Lazy SMP)에서 SharedArrayBuffer로 공유해도, 동시에 쓰다 섞인 칸은 키 XOR 검증에서 걸러진다.
+      // 16MB라 실제로 2인 탐색을 할 때 처음 만든다 (화면용 동기 코어·학습 워커·공유 표를 받을 워커는 만들 필요 없음)
+      let ttData = null;
+      function ensureTT() {
+        if (ttData === null) ttData = new Int32Array(TT_SIZE * 4);
+      }
+      // 여러 코어 탐색 중단 신호: smpCtrl[0]이 smpGen과 달라지면 도우미 탐색 중단 (주 탐색은 null)
+      let smpCtrl = null;
+      let smpGen = 0;
+      function attachSharedTT(ttBuffer, ctrlBuffer) {
+        if (ttBuffer) ttData = new Int32Array(ttBuffer);
+        if (ctrlBuffer) smpCtrlArr = new Int32Array(ctrlBuffer);
+      }
+      let smpCtrlArr = null;
+      function ttProbe(idx) {
+        // 반환: 일치하면 d1(플래그 포함), 아니면 0. 점수는 ttLastScore로
+        const b = idx << 2;
+        const d0 = ttData[b + 2], d1 = ttData[b + 3];
+        if (((d1 >>> 16) & 3) !== 0 && (ttData[b] ^ d0) === sHashHi && (ttData[b + 1] ^ d1) === sHashLo) {
+          ttLastScore = d0;
+          return d1;
+        }
+        return 0;
+      }
+      let ttLastScore = 0;
+      const SMP_MAX_HELPERS = 16;
+      const SMP_CTRL_BYTES = (4 + SMP_MAX_HELPERS * 4) * 4;
+      const SMP_SKIP_SIZE = [1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 4, 4, 4, 4];
+      const SMP_SKIP_PHASE = [0, 1, 0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 0, 1, 2, 3, 4, 5, 6, 7];
+      // 깊이 우선 교체: 같은 세대(같은 수 고민)에서 다른 국면의 2수 이상 더 깊은 결과는 덮어쓰지 않는다
+      let ttCurAge = 0;
+      function ttStore(idx, depth, score, code, flag) {
+        const b = idx << 2;
+        const od1 = ttData[b + 3];
+        if (((od1 >>> 16) & 3) !== 0 && (od1 >>> 18) === ttCurAge && ((od1 >>> 10) & 63) > depth + 1 &&
+            ((ttData[b] ^ ttData[b + 2]) !== sHashHi || (ttData[b + 1] ^ od1) !== sHashLo)) return;
+        const d1 = ((code + 1) & 0x3FF) | ((depth > 63 ? 63 : depth) << 10) | (flag << 16) | (ttCurAge << 18);
+        ttData[b + 2] = score;
+        ttData[b + 3] = d1;
+        ttData[b] = sHashHi ^ score;
+        ttData[b + 1] = sHashLo ^ d1;
+      }
 
       // Killer 휴리스틱 (깊이별 베타 컷오프 유발 수 2개 저장)
       const MAX_PLY = 32;
@@ -2621,7 +2658,7 @@
       const pathHashLo = new Int32Array(MAX_PLY + 4);
 
       function clearTT() {
-        ttFlag.fill(0);
+        if (ttData !== null) ttData.fill(0);
         killer1.fill(-1);
         killer2.fill(-1);
       }
@@ -3557,7 +3594,7 @@
       // Principal Variation Search (PVS) + Alpha-Beta + TT + Killer Moves
       function negamax(depth, alpha, beta, ply) {
         nodesVisited++;
-        if ((nodesVisited & 15) === 0 && Date.now() >= searchDeadline) {
+        if ((nodesVisited & 15) === 0 && (Date.now() >= searchDeadline || (smpCtrl !== null && Atomics.load(smpCtrl, 0) !== smpGen))) {
           searchAborted = true;
           return 0;
         }
@@ -3598,11 +3635,12 @@
         const ttIdx = (sHashLo ^ (sHashHi >>> 9)) & TT_MASK;
         let ttBestCode = -1;
 
-        if (ttFlag[ttIdx] !== 0 && ttKeyHi[ttIdx] === sHashHi && ttKeyLo[ttIdx] === sHashLo) {
-          ttBestCode = ttMove[ttIdx];
-          if (ply > 0 && ttDepth[ttIdx] >= depth) {
-            const cachedScore = ttScore[ttIdx];
-            const flag = ttFlag[ttIdx];
+        const ttHit = ttProbe(ttIdx);
+        if (ttHit !== 0) {
+          ttBestCode = (ttHit & 0x3FF) - 1;
+          if (ply > 0 && ((ttHit >>> 10) & 63) >= depth) {
+            const cachedScore = ttLastScore;
+            const flag = (ttHit >>> 16) & 3;
             if (flag === TT_EXACT) return cachedScore;
             if (flag === TT_LOWER && cachedScore > alpha) alpha = cachedScore;
             else if (flag === TT_UPPER && cachedScore < beta) beta = cachedScore;
@@ -3655,14 +3693,8 @@
           }
         }
 
-        ttKeyHi[ttIdx] = sHashHi;
-        ttKeyLo[ttIdx] = sHashLo;
-        ttDepth[ttIdx] = depth;
-        ttScore[ttIdx] = bestScore;
-        ttMove[ttIdx] = bestCode;
-        if (bestScore <= origAlpha) ttFlag[ttIdx] = TT_UPPER;
-        else if (bestScore >= beta) ttFlag[ttIdx] = TT_LOWER;
-        else ttFlag[ttIdx] = TT_EXACT;
+        ttStore(ttIdx, depth, bestScore, bestCode,
+          bestScore <= origAlpha ? TT_UPPER : (bestScore >= beta ? TT_LOWER : TT_EXACT));
 
         return bestScore;
       }
@@ -5623,7 +5655,12 @@
       }
 
       function chooseMove2P(state, options) {
+        ensureTT();
         const opts = options || {};
+        // 여러 코어 탐색의 도우미(smpHelper ≥ 1): 공유 TT를 채우는 역할. 주 탐색이 끝나 smpCtrl[0]이 바뀌면 중단
+        const helper = (opts.smpHelper | 0) > 0 && smpCtrlArr !== null ? (opts.smpHelper | 0) : 0;
+        smpCtrl = helper ? smpCtrlArr : null;
+        smpGen = opts.smpGen | 0;
         const difficulty = opts.difficulty || 'medium';
         const me = state.currentPlayer;
         const legalPawnMoves = Engine.getLegalPawnMoves(state, me);
@@ -5694,14 +5731,15 @@
           : (difficulty === 'medium' ? 7 : 16);
 
         const startTime = Date.now();
+        // TT 세대: 여러 코어 탐색이면 주·도우미가 같은 세대 번호(smpGen)를, 아니면 탐색마다 1씩 올린 번호를 쓴다
+        ttCurAge = (opts.smpGen | 0) !== 0 ? ((opts.smpGen | 0) & 255) : ((ttCurAge + 1) & 255);
         searchDeadline = startTime + timeLimitMs;
         searchAborted = false;
         nodesVisited = 0;
 
         const ttIdx0 = (sHashLo ^ (sHashHi >>> 9)) & TT_MASK;
-        const rootTTHint = (ttFlag[ttIdx0] !== 0 && ttKeyHi[ttIdx0] === sHashHi && ttKeyLo[ttIdx0] === sHashLo)
-          ? ttMove[ttIdx0]
-          : -1;
+        const ttHit0 = ttProbe(ttIdx0);
+        const rootTTHint = ttHit0 !== 0 ? (ttHit0 & 0x3FF) - 1 : -1;
 
         let rootMoves = generateOrderedMoves2P(rootTTHint, 22, 0, true);
         if (rootMoves.length === 0) {
@@ -5714,7 +5752,11 @@
         let bestScore = -9999999;
         let completedDepth = 1;
 
+        // 도우미는 번호마다 다른 깊이를 건너뛰어(체스 엔진의 Lazy SMP 건너뛰기 표) 주 탐색보다 앞선 깊이를 공유 TT에 채운다
+        const skipSize = helper ? SMP_SKIP_SIZE[(helper - 1) % 20] : 1;
+        const skipPhase = helper ? SMP_SKIP_PHASE[(helper - 1) % 20] : 0;
         for (let depth = 1; depth <= maxDepth; depth++) {
+          if (helper && depth > 1 && (((depth + skipPhase) / skipSize) | 0) % 2 === 1) continue;
           let iterBestCode = rootMoves[0].code;
           let iterBestScore = -9999999;
           let alpha = -9999999;
@@ -5765,12 +5807,24 @@
             bestCode = iterBestCode;
             bestScore = iterBestScore;
             completedDepth = depth;
+            // 도우미: 끝낸 깊이와 최선수를 공유 칸 [세대, 깊이, 수, 점수]에 기록 (주 탐색이 더 깊은 결과를 골라 씀)
+            if (helper && helper < SMP_MAX_HELPERS && Atomics.load(smpCtrl, 0) === smpGen) {
+              const sb = 4 + helper * 4;
+              Atomics.store(smpCtrl, sb + 1, depth);
+              Atomics.store(smpCtrl, sb + 2, bestCode);
+              Atomics.store(smpCtrl, sb + 3, bestScore);
+              Atomics.store(smpCtrl, sb, smpGen);
+            }
 
             nextOrder.sort(function (a, b) {
               if (b.orderScore !== a.orderScore) return b.orderScore - a.orderScore;
               return (b.prior || 0) - (a.prior || 0);
             });
             rootMoves = nextOrder;
+            // 도우미는 가끔 1·2위 수 순서를 바꿔 주 탐색과 다른 가지를 먼저 읽는다(탐색 다양화)
+            if (helper && rootMoves.length > 1 && (depth + helper) % 3 === 0) {
+              const t = rootMoves[0]; rootMoves[0] = rootMoves[1]; rootMoves[1] = t;
+            }
           } else if (evaluatedCount >= 1 && iterBestScore > bestScore && iterBestCode !== bestCode) {
             bestCode = iterBestCode;
             bestScore = iterBestScore;
@@ -5782,11 +5836,27 @@
           if (Math.abs(bestScore) >= EVAL_WEIGHTS.WIN_SCORE - 500) {
             break;
           }
-          if (Date.now() - startTime >= timeLimitMs * 0.82) {
+          if (!helper && Date.now() - startTime >= timeLimitMs * 0.82) {
             break;
           }
         }
 
+        // 주 탐색: 같은 세대의 도우미가 더 깊이 끝낸 결과가 있으면 그 수를 쓴다
+        if (!helper && smpCtrlArr !== null && (opts.smpGen | 0) !== 0) {
+          let hd = completedDepth;
+          for (let h = 1; h < SMP_MAX_HELPERS; h++) {
+            const sb = 4 + h * 4;
+            if (Atomics.load(smpCtrlArr, sb) !== (opts.smpGen | 0)) continue;
+            const d = Atomics.load(smpCtrlArr, sb + 1);
+            const sc = Atomics.load(smpCtrlArr, sb + 3);
+            if (d > hd || (d === hd && d > completedDepth && sc > bestScore)) {
+              hd = d;
+              bestCode = Atomics.load(smpCtrlArr, sb + 2);
+              bestScore = sc;
+            }
+          }
+          completedDepth = hd;
+        }
         const decoded = decodeMove(bestCode);
         return {
           move: decoded,
@@ -6228,6 +6298,9 @@
       return Object.freeze({
         EVAL_WEIGHTS: EVAL_WEIGHTS,
         selfCheckDistCache: selfCheckDistCache,
+        attachSharedTT: attachSharedTT,
+        TT_BYTES: TT_SIZE * 16,
+        SMP_CTRL_BYTES: SMP_CTRL_BYTES,
         clearTT: clearTT,
         chooseMove: chooseMove,
         learnPosition: learnPosition,
@@ -6255,6 +6328,8 @@
             'self.onmessage = function(e) {',
             '  const m = e.data;',
             '  if (!m) return;',
+            '  if (m.type === "SMP_ATTACH") { AI.attachSharedTT(m.tt, m.ctrl); return; }',
+            '  if (m.type === "SMP_HELP") { try { AI.chooseMove(m.state, m.options); } catch (err) {} return; }',
             '  try {',
             '    if (m.type === "CHOOSE_MOVE" || m.type === "PONDER") {',
             '      self.postMessage({ id: m.id, ok: true, result: AI.chooseMove(m.state, m.options) });',
@@ -6324,7 +6399,69 @@
         }
       }
 
+      // ── 여러 코어 탐색 (Lazy SMP, 어려움 전용) ──
+      // 페이지가 교차 출처 격리(crossOriginIsolated)일 때만 SharedArrayBuffer로 TT를 공유하는 도우미 워커를 띄운다.
+      // GitHub Pages는 헤더를 못 바꾸므로 sw.js가 페이지 응답에 COOP/COEP 헤더를 붙인다(서비스 워커가 잡은 다음 접속부터 적용).
+      // 도우미는 같은 국면을 다른 깊이 순서로 읽어 공유 TT를 채우고, 주 워커는 더 깊이 끝낸 도우미의 수를 고를 수 있다.
+      let smp = null;
+      function smpThreadCount() {
+        const hc = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 1;
+        const coarse = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        // 데스크톱: 최대 4코어(측정상 4→6코어 이득이 작음), 휴대폰·태블릿: 발열·배터리를 고려해 2코어
+        const want = coarse ? 2 : 4;
+        return Math.max(1, Math.min(want, hc - 1));
+      }
+      function ensureSmp() {
+        if (smp !== null) return smp.helpers.length > 0;
+        smp = { helpers: [], ctrlArr: null, gen: 0 };
+        try {
+          if (typeof SharedArrayBuffer === 'undefined' || typeof Atomics === 'undefined') return false;
+          if (typeof crossOriginIsolated === 'undefined' || !crossOriginIsolated) return false;
+          const n = smpThreadCount();
+          if (n < 2) return false;
+          if (!spawnWorker() || !worker) return false;
+          const tt = new SharedArrayBuffer(syncCore.TT_BYTES);
+          const ctrl = new SharedArrayBuffer(syncCore.SMP_CTRL_BYTES);
+          worker.postMessage({ type: 'SMP_ATTACH', tt: tt, ctrl: ctrl });
+          const url = URL.createObjectURL(new Blob([buildWorkerScript()], { type: 'application/javascript' }));
+          for (let i = 1; i < n; i++) {
+            const h = new Worker(url);
+            h.onerror = function (evt) { if (evt && evt.preventDefault) evt.preventDefault(); };
+            h.postMessage({ type: 'SMP_ATTACH', tt: tt, ctrl: ctrl });
+            smp.helpers.push(h);
+          }
+          smp.ctrlArr = new Int32Array(ctrl);
+          return true;
+        } catch (err) {
+          smp.helpers.forEach(function (h) { try { h.terminate(); } catch (e) {} });
+          smp.helpers = [];
+          return false;
+        }
+      }
+      // 어려움 탐색이면 도우미를 깨우고 세대 번호를 붙인 옵션을 돌려준다. 아니면 그대로
+      function smpBegin(state, opts) {
+        if (opts.difficulty !== 'hard' || state.mode !== 2 || !ensureSmp()) return { opts: opts, gen: 0 };
+        const gen = ++smp.gen;
+        Atomics.store(smp.ctrlArr, 0, gen);
+        for (let i = 0; i < smp.helpers.length; i++) {
+          smp.helpers[i].postMessage({
+            type: 'SMP_HELP', state: state,
+            options: { difficulty: 'hard', maxDepth: opts.maxDepth, timeLimitMs: 600000, useBook: false, smpHelper: i + 1, smpGen: gen }
+          });
+        }
+        return { opts: Object.assign({}, opts, { smpGen: gen }), gen: gen };
+      }
+      function smpEnd(gen) {
+        if (gen && smp && smp.ctrlArr && Atomics.load(smp.ctrlArr, 0) === gen) Atomics.store(smp.ctrlArr, 0, -gen);
+      }
+      function smpThreadsInUse() { return smp && smp.helpers.length > 0 ? smp.helpers.length + 1 : 1; }
+
       function terminateAndReset() {
+        if (smp !== null) {
+          if (smp.ctrlArr) Atomics.store(smp.ctrlArr, 0, 0);
+          smp.helpers.forEach(function (h) { try { h.terminate(); } catch (e) {} });
+          smp = null;
+        }
         if (worker) {
           try { worker.terminate(); } catch (e) {}
           worker = null;
@@ -6339,15 +6476,16 @@
         const id = reqSeq++;
         const opts = options || {};
         if (spawnWorker() && worker) {
+          const sm = smpBegin(state, opts);
           return new Promise(function (resolve, reject) {
             pendingMap.set(id, {
-              resolve: resolve,
-              reject: reject,
+              resolve: function (r) { smpEnd(sm.gen); resolve(r); },
+              reject: function (e) { smpEnd(sm.gen); reject(e); },
               type: 'CHOOSE_MOVE',
               state: state,
               options: opts
             });
-            worker.postMessage({ id: id, type: 'CHOOSE_MOVE', state: state, options: opts });
+            worker.postMessage({ id: id, type: 'CHOOSE_MOVE', state: state, options: sm.opts });
           });
         }
         return new Promise(function (resolve) {
@@ -6363,9 +6501,14 @@
         if (!spawnWorker() || !worker) return Promise.resolve(null);
         const id = reqSeq++;
         const opts = { difficulty: 'hard', timeLimitMs: sliceMs, useBook: false };
+        const sm = smpBegin(state, opts);
         return new Promise(function (resolve, reject) {
-          pendingMap.set(id, { resolve: resolve, reject: reject, type: 'PONDER', state: state, options: opts });
-          worker.postMessage({ id: id, type: 'PONDER', state: state, options: opts });
+          pendingMap.set(id, {
+            resolve: function (r) { smpEnd(sm.gen); resolve(r); },
+            reject: function (e) { smpEnd(sm.gen); reject(e); },
+            type: 'PONDER', state: state, options: opts
+          });
+          worker.postMessage({ id: id, type: 'PONDER', state: state, options: sm.opts });
         });
       }
 
@@ -6454,7 +6597,8 @@
         requestMoveAsync: requestMoveAsync,
         ponderSliceAsync: ponderSliceAsync,
         analyzeGameAsync: analyzeGameAsync,
-        cancelPending: terminateAndReset
+        cancelPending: terminateAndReset,
+        smpThreadsInUse: smpThreadsInUse
       });
     }
 
