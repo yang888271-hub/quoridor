@@ -3,6 +3,8 @@
 // 팬 소음 방지: nice -n 19 로 실행하고 워커 수를 2 정도로 낮게 유지하세요.
 // 예:     git show HEAD:index.html > /tmp/base.html && node tools/ai_match.mjs /tmp/base.html index.html 200 300 8
 // - 오프닝 북은 끄고(useBook:false) 순수 탐색·평가 실력만 비교합니다.
+//   USE_BOOK=1 이면 양쪽 모두 북(오프닝·내장 학습 북)을 켭니다. 북 비교용으로 OPEN_MAX=2 OPEN_WALL=0 과 함께 쓰면
+//   시작 국면이 0~2수 말 이동만이라 북 국면에 들어가고, 시작 국면 종류가 적으면 같은 시작을 반복합니다.
 // - 초반 다양화: 시드 고정 무작위 2~4수(말 이동 위주)로 시작 국면을 만들고, 같은 국면을 흑백 바꿔 한 쌍으로 둡니다.
 // - 여러 코어 탐색: CAND_THREADS=4 (또는 BASE_THREADS=4)를 주면 그 쪽 AI가 도우미 워커와 공유 TT(SharedArrayBuffer)로
 //   여러 코어를 씁니다. 동시 대국 수(워커수) × 코어 수가 CPU 코어 수를 넘지 않게 하세요 (예: CAND_THREADS=4 … 200 1000 2).
@@ -71,7 +73,7 @@ if (!isMainThread && workerData.smpHelper) {
       const ai = isCand ? B : A;
       const t0 = Date.now();
       // 깊이 상한은 각 버전의 기본값(어려움: 2026-12-10부터 30)을 쓴다. 고정하려면 MAXDEPTH=16 처럼 지정
-      const mo = { difficulty: 'hard', timeLimitMs: workerData.ms, useBook: false };
+      const mo = { difficulty: 'hard', timeLimitMs: workerData.ms, useBook: process.env.USE_BOOK === '1' };
       if (process.env.MAXDEPTH) mo.maxDepth = Number(process.env.MAXDEPTH);
       const r = ai.chooseMove(st, mo);
       const dt = Date.now() - t0;
@@ -101,13 +103,16 @@ if (!isMainThread && workerData.smpHelper) {
 
   const openings = [];
   const seen = new Set();
+  const openMax = process.env.OPEN_MAX !== undefined ? Number(process.env.OPEN_MAX) : -1; // 지정 시 0~OPEN_MAX수
+  const wallRate = process.env.OPEN_WALL !== undefined ? Number(process.env.OPEN_WALL) : 0.2;
+  let tries = 0;
   while (openings.length < Math.ceil(games / 2)) {
     let st = Engine.createInitialState({ mode: 2, firstPlayer: 0 });
-    const len = 2 + Math.floor(rand() * 3);
+    const len = openMax >= 0 ? Math.floor(rand() * (openMax + 1)) : 2 + Math.floor(rand() * 3);
     const seq = [];
     for (let i = 0; i < len; i++) {
       let mv = null;
-      if (rand() < 0.2) {
+      if (rand() < wallRate) {
         for (let k = 0; k < 20 && !mv; k++) {
           const wx = Math.floor(rand() * 8), wy = Math.floor(rand() * 8), o = rand() < 0.5 ? 'H' : 'V';
           if (Engine.checkWallPlacement(st, wx, wy, o).valid) mv = { type: 'wall', wx, wy, orientation: o };
@@ -118,7 +123,7 @@ if (!isMainThread && workerData.smpHelper) {
       seq.push(st.lastMove.notation);
     }
     const key = seq.join(' ');
-    if (!seen.has(key)) { seen.add(key); openings.push(seq); }
+    if (!seen.has(key) || ++tries > 2000) { seen.add(key); openings.push(seq); }
   }
 
   const jobs = [];
