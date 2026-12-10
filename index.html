@@ -2863,6 +2863,60 @@
         else cut = spEdge(p, a, a + 1) + spEdge(p, a + 9, a + 10);
         return spTotal[p] - cut > 0.5;
       }
+      // 경로 취약성: 상대가 벽 1개로 p의 최단거리를 최대 몇 칸 늘릴 수 있는지 (벽 배치·말 칸별 캐시)
+      // 최단경로 DAG의 이동을 막는 벽 중 모든 최단경로를 끊는 것만 BFS로 확인 (두 이동을 함께 막아 끊는 경우 포함)
+      // 2026-12-10 채택: 평가에서 (취약성 − 2칸)×80을 감점(상대 벽이 있을 때만). 1코어 수당 1초 기준 330판 190승 140패(57.6%).
+      // 가중치 30·50은 효과 없음, 120은 밀림. 계산 비용으로 같은 시간 탐색 깊이 약 0.9수 손해를 감수하고도 이득
+      const FRAG_W = tv('FRAG_W', 80);
+      const FRAG_FREE = tv('FRAG_FREE', 2);
+      const FC_SIZE = 1 << 16;
+      const fcHi = new Int32Array(FC_SIZE), fcLo = new Int32Array(FC_SIZE), fcVal = new Int8Array(FC_SIZE).fill(-1);
+      const fwStamp = new Int32Array(128);
+      let fwSt = 0;
+      function fragTry(p, ori, wx, wy, d0, best) {
+        if (wx < 0 || wx > 7 || wy < 0 || wy > 7) return best;
+        const idx = wy * 8 + wx, code = ori * 64 + idx;
+        if (fwStamp[code] === fwSt) return best;
+        fwStamp[code] = fwSt;
+        if (ori === 0) {
+          if (sHWalls[idx] || (wx > 0 && sHWalls[idx - 1]) || (wx < 7 && sHWalls[idx + 1]) || sVWalls[idx]) return best;
+        } else {
+          if (sVWalls[idx] || (wy > 0 && sVWalls[idx - 8]) || (wy < 7 && sVWalls[idx + 8]) || sHWalls[idx]) return best;
+        }
+        if (wallKeepsDist(p, ori, idx)) return best;
+        if (ori === 0) setHW(idx, true); else setVW(idx, true);
+        const nd = fastDist(sPx[p], sPy[p], sGoal[p]);
+        const ok = nd >= 0; // 상대 말 고립 여부는 생략(드묾, 근사)
+        if (ori === 0) setHW(idx, false); else setVW(idx, false);
+        return ok && nd - d0 > best ? nd - d0 : best;
+      }
+      function pathThreat(p) {
+        const sq = sPy[p] * 9 + sPx[p];
+        const kHi = sWHi ^ Math.imul(sq + 1, 0x9E3779B1) ^ (p ? 0x5bd1e995 : 0);
+        const kLo = sWLo ^ Math.imul(sq + 7, 0x85EBCA6B) ^ sGoal[p];
+        const slot = (kLo ^ (kHi >>> 15)) & (FC_SIZE - 1);
+        if (fcVal[slot] >= 0 && fcHi[slot] === kHi && fcLo[slot] === kLo) return fcVal[slot];
+        prepPathCounts(p);
+        let best = 0;
+        if (spTotal[p] > 0) {
+          const base = spDB[p], M = spMark[p], st = spStamp[p];
+          const d0 = dcDist[base + sq];
+          fwSt++;
+          for (let c = 0; c < 81; c++) {
+            if (M[c] !== st) continue;
+            const dc = dcDist[base + c];
+            if (dc <= 0) continue;
+            const cx = c % 9, cy = (c / 9) | 0, t = dc - 1;
+            if (cy < 8 && ((openD[cy] >> cx) & 1) && dcDist[base + c + 9] === t) { best = fragTry(p, 0, cx, cy, d0, best); best = fragTry(p, 0, cx - 1, cy, d0, best); }
+            if (cy > 0 && ((openD[cy - 1] >> cx) & 1) && dcDist[base + c - 9] === t) { best = fragTry(p, 0, cx, cy - 1, d0, best); best = fragTry(p, 0, cx - 1, cy - 1, d0, best); }
+            if (cx < 8 && ((openR[cy] >> cx) & 1) && dcDist[base + c + 1] === t) { best = fragTry(p, 1, cx, cy, d0, best); best = fragTry(p, 1, cx, cy - 1, d0, best); }
+            if (cx > 0 && ((openR[cy] >> (cx - 1)) & 1) && dcDist[base + c - 1] === t) { best = fragTry(p, 1, cx - 1, cy, d0, best); best = fragTry(p, 1, cx - 1, cy - 1, d0, best); }
+          }
+        }
+        if (best > 100) best = 100;
+        fcHi[slot] = kHi; fcLo[slot] = kLo; fcVal[slot] = best;
+        return best;
+      }
       let sTurn = 0;
       let sHashHi = 0;
       let sHashLo = 0;
@@ -3528,7 +3582,13 @@
         const myProgress = me === 0 ? sPy[0] : (8 - sPy[1]);
         const oppProgress = opp === 0 ? sPy[0] : (8 - sPy[1]);
 
-        return pathTerm + wallTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_W;
+        let fragTerm = 0;
+        if (FRAG_W > 0) {
+          if (sWalls[opp] > 0) fragTerm -= Math.max(0, pathThreat(me) - FRAG_FREE);
+          if (sWalls[me] > 0) fragTerm += Math.max(0, pathThreat(opp) - FRAG_FREE);
+          fragTerm *= FRAG_W;
+        }
+        return pathTerm + wallTerm + fragTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_W;
       }
 
       function makeCodeMove(code) {
