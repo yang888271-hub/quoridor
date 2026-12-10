@@ -2917,6 +2917,11 @@
         fcHi[slot] = kHi; fcLo[slot] = kLo; fcVal[slot] = best;
         return best;
       }
+      // 벽 고갈 페널티: 내 벽이 0~1개인데 상대 벽이 4개 이상이면 감점 (반대 상황은 대칭 가점)
+      // 2026-12-10 채택: 사람과 둔 판에서 AI가 벽을 먼저 다 쓰고(0:8) 상대 벽 연속 배치에 역전당한 패턴 대응.
+      // 수당 1초 대전 240판 138승 101패 1무(57.7%, 약 +54 Elo). 400은 240판 53.5%, 1200은 120판 58.3%(800 이하).
+      // 같은 실험의 '마지막 벽 수 탐색 연장 +1'은 120판 48.8%로 기각.
+      const LW_PEN0 = tv('LW_PEN0', 800), LW_PEN1 = tv('LW_PEN1', 300), LW_OPP_MIN = tv('LW_OPP_MIN', 4);
       let sTurn = 0;
       let sHashHi = 0;
       let sHashLo = 0;
@@ -3588,7 +3593,12 @@
           if (sWalls[me] > 0) fragTerm += Math.max(0, pathThreat(opp) - FRAG_FREE);
           fragTerm *= FRAG_W;
         }
-        return pathTerm + wallTerm + fragTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_W;
+        let lowWallTerm = 0;
+        if (LW_PEN0 > 0 || LW_PEN1 > 0) {
+          if (sWalls[opp] >= LW_OPP_MIN) lowWallTerm -= sWalls[me] === 0 ? LW_PEN0 : (sWalls[me] === 1 ? LW_PEN1 : 0);
+          if (sWalls[me] >= LW_OPP_MIN) lowWallTerm += sWalls[opp] === 0 ? LW_PEN0 : (sWalls[opp] === 1 ? LW_PEN1 : 0);
+        }
+        return pathTerm + wallTerm + fragTerm + lowWallTerm + EVAL_WEIGHTS.TURN_BONUS + tempoAdjust + (myProgress - oppProgress) * EVAL_WEIGHTS.PROGRESS_W;
       }
 
       function makeCodeMove(code) {
