@@ -3875,7 +3875,8 @@
        * - 키/표기 규격은 OPENING_BOOK과 같음 (차례인 쪽 시점 정규화). 단, 수 번호·벽 개수 제한 없이 "정확히 같은 국면"이면 사용.
        * - tools/learn_from_games.mjs 로 생성해 아래 마커 사이에 주입합니다. 마커는 지우지 마세요.
        * - 조회 순서: 사용자가 브라우저에서 학습시킨 북(options.learnedBook) → 오프닝 북 → 이 내장 학습 북.
-       *   사용자 북의 값 '-'는 "AI가 진 수순이라 북 대신 실전 탐색" 표시 (2026-12-10).
+       *   사용자 북의 값 '-'는 "AI가 진 수순이라 북 대신 실전 탐색" 표시 (2026-12-10). 2026-12-11부터 '-:<BOOK_VER>'로 저장하고
+       *   버전이 다른(또는 옛) '-'는 무시한다. 학습 북에서 꺼낸 수는 어려움에서 짧게 검증(learnedMoveIsSafe).
        */
       const LEARNED_BOOK = Object.freeze({/*LEARNED_DATA_BEGIN*/
         'a1a7/5/2/a2v,a5h,a6h,b3h,b7h,c5h,c6v,d3h,d7h,e4v,f5h,f7h,g6v': 'b1',
@@ -5647,6 +5648,23 @@
         };
       }
 
+      // 북 버전: 사용자 학습 북의 '-'(북 대신 실전 탐색) 표시는 '-:<버전>'으로 저장한다.
+      // 오프닝 북·평가가 바뀌어 버전이 다르면(또는 버전 없는 옛 '-') 무시하고 새 오프닝 북을 쓴다 (2026-12-11).
+      const BOOK_VER = '20261210';
+      const SKIP_NOTE = '-:' + BOOK_VER;
+      function isSkipNote(note) { return typeof note === 'string' && note.charAt(0) === '-'; }
+      // 사용자 북 값: 옛 버전의 '-'는 없는 것으로 취급
+      function userBookNote(book, key) {
+        const note = book[key];
+        if (typeof note !== 'string') return undefined;
+        if (isSkipNote(note) && note !== SKIP_NOTE) return undefined;
+        return note;
+      }
+      // 학습 북 수 검증: 학습 북(사용자·내장)은 옛 엔진으로 4~6초 계산한 값이라, 꺼낸 수를 짧게 다시 확인해
+      // 실전 탐색 최선보다 BOOK_VERIFY_MARGIN 넘게 나쁘면 버리고 실전 탐색 (2026-12-11, 사용자 기보 7·8번째 판에서
+      // 엔진으로 재현되지 않는 큰 실수 2개 — 이기던 국면의 강제 패배 수, −350 대신 −1274 — 대응)
+      const BOOK_VERIFY_MS = tv('BOOK_VERIFY_MS', 400), BOOK_VERIFY_MARGIN = tv('BOOK_VERIFY_MARGIN', 300);
+
       // 학습 북(사용자 → 내장) 조회: 정확히 같은 국면이면 수 번호와 무관하게 사용
       function probeLearnedBook(state, opts) {
         const me = state.currentPlayer;
@@ -5657,9 +5675,10 @@
         for (let b = 0; b < books.length; b++) {
           for (let m = 0; m < 2; m++) {
             const mirror = m === 1;
-            const note = books[b][getOpeningBookKey(state, mirror)];
+            const key = getOpeningBookKey(state, mirror);
+            const note = b === 0 && books.length > 1 ? userBookNote(books[b], key) : books[b][key];
             if (typeof note !== 'string') continue;
-            if (note === '-') return null; // 사용자가 이긴 수순이라 북 대신 실전 탐색
+            if (isSkipNote(note)) return null; // AI가 진 수순이라 북 대신 실전 탐색 (현재 버전 표시만 남아 있음)
             const mv = denormalizeBookMove(note, flipY, mirror);
             if (!mv) continue;
             let next;
@@ -5681,8 +5700,8 @@
         // 이 기기에서 배운 사용자 학습 북이 있으면 오프닝 북보다 먼저 (진 대국에서 고친 수·'-' 표시가 초반에도 적용되도록)
         // → 없으면 오프닝 북(6초 탐색, 가중치 변화) → 내장 학습 북
         if (opts.learnedBook && typeof opts.learnedBook === 'object' &&
-            (typeof opts.learnedBook[getOpeningBookKey(state, false)] === 'string' ||
-             typeof opts.learnedBook[getOpeningBookKey(state, true)] === 'string')) {
+            (userBookNote(opts.learnedBook, getOpeningBookKey(state, false)) !== undefined ||
+             userBookNote(opts.learnedBook, getOpeningBookKey(state, true)) !== undefined)) {
           return probeLearnedBook(state, opts);
         }
         if (state.turnCount > OPENING_BOOK_MAX_TURN || state.walls.length > 8) return probeLearnedBook(state, opts);
@@ -5725,6 +5744,19 @@
         return probeLearnedBook(state, opts);
       }
 
+      function learnedMoveIsSafe(state, hit, opts) {
+        const vms = Math.max(100, Math.min(BOOK_VERIFY_MS, Math.round((opts.timeLimitMs || 2500) * 0.15)));
+        const sub = { difficulty: 'hard', timeLimitMs: vms, maxDepth: 30, useBook: false };
+        const best = chooseMove2P(state, sub);
+        if (!best || !best.move || best.notation === hit.notation) return true;
+        let after;
+        try { after = Engine.applyMove(state, hit.move); } catch (e) { return false; }
+        if (after.winner !== null) return true;
+        const reply = chooseMove2P(after, sub);
+        const bookScore = reply && reply.move ? -reply.score : 0;
+        return best.score - bookScore <= BOOK_VERIFY_MARGIN;
+      }
+
       function chooseMove2P(state, options) {
         ensureTT();
         const opts = options || {};
@@ -5736,9 +5768,16 @@
         const me = state.currentPlayer;
         const legalPawnMoves = Engine.getLegalPawnMoves(state, me);
 
-        // 오프닝 북 적중 시 즉시 응답 (0ms)
+        // 오프닝 북 적중 시 즉시 응답 (0ms). 학습 북 수는 어려움에서 짧게 검증 후 사용
         const bookHit = probeOpeningBook(state, opts);
-        if (bookHit) return bookHit;
+        if (bookHit) {
+          if (!bookHit.learned || helper || difficulty !== 'hard' || !(BOOK_VERIFY_MS > 0) || opts.verifyBook === false) return bookHit;
+          const ok = learnedMoveIsSafe(state, bookHit, opts);
+          smpCtrl = helper ? smpCtrlArr : null;
+          smpGen = opts.smpGen | 0;
+          if (ok) return bookHit;
+          // 검증 실패: 아래 실전 탐색으로 진행
+        }
 
         // 1턴 즉시 골인 가능 시 즉시 승리
         for (let i = 0; i < legalPawnMoves.length; i++) {
@@ -6335,7 +6374,8 @@
           note: normalizeBookMove(res.move, flipY, false),
           notation: res.notation,
           score: res.score,
-          depth: res.depth
+          depth: res.depth,
+          skip: SKIP_NOTE
         };
       }
 
@@ -6388,6 +6428,7 @@
         chooseMove: chooseMove,
         learnPosition: learnPosition,
         learnedBook: LEARNED_BOOK,
+        bookSkipNote: SKIP_NOTE,
         getOpeningBookKey: getOpeningBookKey,
         openingBook: OPENING_BOOK,
         evaluateState: evaluateState,
@@ -6674,6 +6715,7 @@
         learnPositionAsync: learnPositionAsync,
         getBookKey: syncCore.getOpeningBookKey,
         learnedBookBuiltin: syncCore.learnedBook,
+        bookSkipNote: syncCore.bookSkipNote,
         chooseMoveSync: syncCore.chooseMove,
         openingBook: syncCore.openingBook,
         evaluateStateSync: syncCore.evaluateState,
@@ -9381,7 +9423,7 @@
             if (job.cancelled) { finish('학습 멈춤 · ' + job.done + '국면 완료'); return; }
             if (r && r.key && r.note) {
               // 진 대국에서 둔 수를 다시 골랐으면 '-'(이 국면은 북 대신 실전 탐색 — 실전은 여러 코어·미리 생각하기로 더 깊고 매번 조금씩 달라짐)
-              learnedBook[r.key] = target.aiLost && target.played === r.notation ? '-' : r.note;
+              learnedBook[r.key] = target.aiLost && target.played === r.notation ? (r.skip || '-') : r.note;
               learnedMeta[r.key] = r.depth || 0;
               if (target.keyM && target.keyM !== r.key) delete learnedBook[target.keyM];
               if (target.played !== r.notation) job.changed++;
@@ -11098,6 +11140,42 @@
           results.push({
             category: '기보 학습',
             name: '학습 북 우선 적용 · 시점 변환 · 쉬움 미사용 · 내장 학습 북 형식',
+            detail: err && err.message ? err.message : String(err),
+            status: 'FAIL'
+          });
+        }
+
+        // 학습 북 안전장치: 옛 '-'는 무시하고 오프닝 북 사용 · 현재 버전 '-'는 실전 탐색 · 나쁜 학습 수는 검증에서 버림
+        try {
+          const s0 = Engine.createInitialState({ mode: 2, firstPlayer: 1 });
+          const old = AIManager.chooseMoveSync(s0, { difficulty: 'hard', learnedBook: { 'e1e9/10/10/': '-' } });
+          assertCondition(old && old.book === true && !old.learned, '옛 \'-\' 표시가 오프닝 북을 막음');
+          const cur = {};
+          cur['e1e9/10/10/'] = AIManager.bookSkipNote;
+          const live = AIManager.chooseMoveSync(s0, { difficulty: 'hard', timeLimitMs: 150, learnedBook: cur });
+          assertCondition(live && !live.book, '현재 버전 \'-\' 표시인데 북이 사용됨');
+          // 사용자 기보 7번째 판 23수: f4면 이기고 g5면 강제 패배인 국면에 학습 수 g5를 넣어 검증이 버리는지 확인
+          let st = Engine.createInitialState({ mode: 2, firstPlayer: 1 });
+          ('e8 e2 e7 e3 e6 e4 d6h d4 e5 e4h d5 d6 c5v c4h f6h a4h g5v g3h e6 f6 g6 g5 g4 h4 f4 e3h e4 c3h f4 h5 g4 h6 h4 h4v ' +
+           'g7h h7 g4 g7 e8h f7 f8v e7 h6v d7').split(' ').forEach(function (n) { st = Engine.applyMove(st, n); });
+          const bad = {};
+          bad[AIManager.getBookKey(st, false)] = 'g5';
+          const chk = AIManager.chooseMoveSync(st, { difficulty: 'hard', timeLimitMs: 1000, learnedBook: bad });
+          assertCondition(chk && chk.notation !== 'g5' && !chk.learned, '강제 패배 학습 수 g5를 그대로 둠');
+          const good = {};
+          good[AIManager.getBookKey(st, false)] = 'f6'; // 정규화 표기 f6 = 실제 f4
+          const ok = AIManager.chooseMoveSync(st, { difficulty: 'hard', timeLimitMs: 1000, learnedBook: good });
+          assertCondition(ok && ok.learned === true && ok.notation === 'f4', '좋은 학습 수 f4를 버림: ' + (ok && ok.notation));
+          results.push({
+            category: '기보 학습',
+            name: '학습 북 안전장치 (옛 \'-\' 무시 · 학습 수 검증)',
+            detail: '옛 \'-\' → 오프닝 북 ' + old.notation + ' · 현재 \'-\' → 실전 탐색 · 학습 수 g5 → ' + chk.notation + ' · 학습 수 f4 유지',
+            status: 'PASS'
+          });
+        } catch (err) {
+          results.push({
+            category: '기보 학습',
+            name: '학습 북 안전장치 (옛 \'-\' 무시 · 학습 수 검증)',
             detail: err && err.message ? err.message : String(err),
             status: 'FAIL'
           });
