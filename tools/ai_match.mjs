@@ -73,7 +73,9 @@ if (!isMainThread && workerData.smpHelper) {
       const ai = isCand ? B : A;
       const t0 = Date.now();
       // 깊이 상한은 각 버전의 기본값(어려움: 2026-12-10부터 30)을 쓴다. 고정하려면 MAXDEPTH=16 처럼 지정
-      const mo = { difficulty: 'hard', timeLimitMs: workerData.ms, useBook: process.env.USE_BOOK === '1' };
+      // CAND_MS=300 처럼 지정하면 새 버전만 다른 생각 시간 (예: 새 버전 0.3초 대 기존 1초로 시간 대비 실력 비교)
+      const ms = isCand && process.env.CAND_MS ? Number(process.env.CAND_MS) : workerData.ms;
+      const mo = { difficulty: 'hard', timeLimitMs: ms, useBook: process.env.USE_BOOK === '1' };
       if (process.env.MAXDEPTH) mo.maxDepth = Number(process.env.MAXDEPTH);
       const r = ai.chooseMove(st, mo);
       const dt = Date.now() - t0;
