@@ -3353,6 +3353,11 @@
         }
       }
 
+      // 목표 가까운 쪽의 '자기 길 지키는 벽' (2026-12-12): 방어벽은 첫 수에서만 찾았기 때문에, 상대가 목표 근처에서
+      // 자기 길을 감싸 더는 막을 수 없게 만드는 벽(7번째 판 23수의 d7v·b8h·c8v)을 탐색 안에서 못 보고 지는 수를 '강제 승리'로 봤음.
+      // 3수째까지, 둘 차례 쪽 거리 ≤ 3이고 상대 벽이 남았을 때만 방어벽 분석을 켬 → 그 국면에서 유일한 승리 수 c8h를 찾음.
+      // 수당 1초 200판 107승 93패(53.5%), 평균 깊이 13.52 → 13.67 (5.4절 13차)
+      const DEF_NEAR = tv('DEF_NEAR', 3), DEF_PLY = tv('DEF_PLY', 3);
       function generateOrderedMoves2P(ttBestCode, maxWallsToKeep, ply, fullRootAnalysis) {
         const me = sTurn;
         const opp = 1 - me;
@@ -3430,7 +3435,7 @@
 
         if (sWalls[me] > 0) {
           collectCandidateIntersections(oppDagCellMask, wallCandMask);
-          if (fullRootAnalysis) {
+          if (fullRootAnalysis || (DEF_NEAR > 0 && ply <= DEF_PLY && myDist <= DEF_NEAR && sWalls[opp] > 0)) {
             detectDefensiveAntiWalls(me, opp, myDist, oppDist);
           } else {
             defBlockBonus.fill(0);
@@ -3680,6 +3685,31 @@
       }
 
       // Principal Variation Search (PVS) + Alpha-Beta + TT + Killer Moves
+      // 값싼 수 먼저 두기 (2026-12-12): 후보 생성(벽마다 놓아 보고 거리 계산)이 탐색 시간의 약 87%라,
+      // TT 최선수 → 킬러 2개를 생성 전에 먼저 두어 컷오프가 나면 생성 자체를 건너뜀.
+      // 깊이 고정 시 두는 수·점수 거의 같음(42국면 중 깊이 8 42개 · 깊이 10 40개) · 같은 깊이까지 약 1.35배 빠름.
+      // 수당 1초 400판 209승 191패(52.3%), 평균 깊이 +0.4~0.5수 (5.4절 13차). STAGE_FIRST 0이면 끔
+      const STAGE_FIRST = tv('STAGE_FIRST', 1);
+      const stageBuf = new Int16Array(MAX_PLY * 4 + 4);
+      const stagePawnScratch = new Int16Array(6);
+      // TT·킬러 수는 다른 국면에서 온 값일 수 있으므로 지금 국면에서 합법인지 확인 (벽: 겹침·남은 벽·두 말 경로 유지)
+      function stageMoveLegal(code) {
+        const me = sTurn;
+        if (code < 100) {
+          const n = genPawnCodes2P(me, stagePawnScratch);
+          for (let i = 0; i < n; i++) if (stagePawnScratch[i] === code) return true;
+          return false;
+        }
+        if (code >= 264 || (code >= 164 && code < 200) || sWalls[me] <= 0) return false;
+        const h = code < 200;
+        const idx = code - (h ? 100 : 200);
+        if (Engine.checkWallConflictRaw(sHWalls, sVWalls, idx % 8, (idx / 8) | 0, h ? 'H' : 'V') !== null) return false;
+        if (h) setHW(idx, true); else setVW(idx, true);
+        const ok = fastDist(sPx[0], sPy[0], sGoal[0]) >= 0 && fastDist(sPx[1], sPy[1], sGoal[1]) >= 0;
+        if (h) setHW(idx, false); else setVW(idx, false);
+        return ok;
+      }
+
       function negamax(depth, alpha, beta, ply) {
         nodesVisited++;
         if ((nodesVisited & 15) === 0 && (Date.now() >= searchDeadline || (smpCtrl !== null && Atomics.load(smpCtrl, 0) !== smpGen))) {
@@ -3736,22 +3766,65 @@
           }
         }
 
+        let bestScore = -9999999;
+        let bestCode = -1;
+        let nTried = 0, nStaged = 0;
+        const sb = ply * 4;
+        if (STAGE_FIRST > 0 && ply > 0 && ply < MAX_PLY) {
+          const k1 = killer1[ply], k2 = killer2[ply];
+          if (ttBestCode >= 0 && stageMoveLegal(ttBestCode)) stageBuf[sb + nStaged++] = ttBestCode;
+          if (k1 >= 0 && k1 !== ttBestCode && stageMoveLegal(k1)) stageBuf[sb + nStaged++] = k1;
+          if (k2 >= 0 && k2 !== ttBestCode && k2 !== k1 && stageMoveLegal(k2)) stageBuf[sb + nStaged++] = k2;
+          for (let s = 0; s < nStaged; s++) {
+            const code = stageBuf[sb + s];
+            const prevSq = makeCodeMove(code);
+            let score;
+            if (nTried === 0) {
+              score = -negamax(depth - 1, -beta, -alpha, ply + 1);
+            } else {
+              score = -negamax(depth - 1, -alpha - 1, -alpha, ply + 1);
+              if (!searchAborted && score > alpha && score < beta) {
+                score = -negamax(depth - 1, -beta, -alpha, ply + 1);
+              }
+            }
+            unmakeCodeMove(code, prevSq);
+            if (searchAborted) return 0;
+            nTried++;
+            if (score > bestScore) {
+              bestScore = score;
+              bestCode = code;
+            }
+            if (score > alpha) alpha = score;
+            if (alpha >= beta) {
+              if (code !== killer1[ply]) {
+                killer2[ply] = killer1[ply];
+                killer1[ply] = code;
+              }
+              ttStore(ttIdx, depth, bestScore, bestCode, TT_LOWER);
+              return bestScore;
+            }
+          }
+        }
+
         const maxWalls = depth >= 3 ? 11 : 13;
         const fullRootAnalysis = ply === 0;
         const moves = generateOrderedMoves2P(ttBestCode, maxWalls, ply, fullRootAnalysis);
-        if (moves.length === 0) {
+        if (moves.length === 0 && nTried === 0) {
           return evaluateSearchBoard2P();
         }
-
-        let bestScore = -9999999;
-        let bestCode = moves[0].code;
+        if (bestCode < 0) bestCode = moves[0].code;
 
         for (let i = 0; i < moves.length; i++) {
           const code = moves[i].code;
+          let staged = false;
+          for (let s = 0; s < nStaged; s++) {
+            if (stageBuf[sb + s] === code) { staged = true; break; }
+          }
+          if (staged) continue;
           const prevSq = makeCodeMove(code);
 
           let score;
-          if (i === 0) {
+          if (nTried++ === 0) {
             score = -negamax(depth - 1, -beta, -alpha, ply + 1);
           } else {
             // Null-Window 탐색 후 유망할 때만 전체 창 재탐색 (PVS 가속)
@@ -11154,7 +11227,7 @@
           cur['e1e9/10/10/'] = AIManager.bookSkipNote;
           const live = AIManager.chooseMoveSync(s0, { difficulty: 'hard', timeLimitMs: 150, learnedBook: cur });
           assertCondition(live && !live.book, '현재 버전 \'-\' 표시인데 북이 사용됨');
-          // 사용자 기보 7번째 판 23수: f4면 이기고 g5면 강제 패배인 국면에 학습 수 g5를 넣어 검증이 버리는지 확인
+          // 사용자 기보 7번째 판 23수: c8h만 이기고 실전 수 g5는 강제 패배인 국면에 학습 수 g5를 넣어 검증이 버리는지 확인
           let st = Engine.createInitialState({ mode: 2, firstPlayer: 1 });
           ('e8 e2 e7 e3 e6 e4 d6h d4 e5 e4h d5 d6 c5v c4h f6h a4h g5v g3h e6 f6 g6 g5 g4 h4 f4 e3h e4 c3h f4 h5 g4 h6 h4 h4v ' +
            'g7h h7 g4 g7 e8h f7 f8v e7 h6v d7').split(' ').forEach(function (n) { st = Engine.applyMove(st, n); });
@@ -11163,13 +11236,13 @@
           const chk = AIManager.chooseMoveSync(st, { difficulty: 'hard', timeLimitMs: 1000, learnedBook: bad });
           assertCondition(chk && chk.notation !== 'g5' && !chk.learned, '강제 패배 학습 수 g5를 그대로 둠');
           const good = {};
-          good[AIManager.getBookKey(st, false)] = 'f6'; // 정규화 표기 f6 = 실제 f4
+          good[AIManager.getBookKey(st, false)] = 'c1h'; // 정규화 표기 c1h = 실제 c8h
           const ok = AIManager.chooseMoveSync(st, { difficulty: 'hard', timeLimitMs: 1000, learnedBook: good });
-          assertCondition(ok && ok.learned === true && ok.notation === 'f4', '좋은 학습 수 f4를 버림: ' + (ok && ok.notation));
+          assertCondition(ok && ok.learned === true && ok.notation === 'c8h', '좋은 학습 수 c8h를 버림: ' + (ok && ok.notation));
           results.push({
             category: '기보 학습',
             name: '학습 북 안전장치 (옛 \'-\' 무시 · 학습 수 검증)',
-            detail: '옛 \'-\' → 오프닝 북 ' + old.notation + ' · 현재 \'-\' → 실전 탐색 · 학습 수 g5 → ' + chk.notation + ' · 학습 수 f4 유지',
+            detail: '옛 \'-\' → 오프닝 북 ' + old.notation + ' · 현재 \'-\' → 실전 탐색 · 학습 수 g5 → ' + chk.notation + ' · 학습 수 c8h 유지',
             status: 'PASS'
           });
         } catch (err) {
